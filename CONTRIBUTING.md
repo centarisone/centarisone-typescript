@@ -61,3 +61,9 @@ The contract belongs to the `openapi` repository, and all SDKs share it.
 2. Clone `openapi` next to this repository, and commit or check out the version you need.
 3. Run `make contract-refresh`.
 4. Change the number of cases in `test/contract.test.ts`, and make the new cases pass.
+
+## Release
+
+1. Merge the release-please pull request after its checks pass.
+2. Approve the `release` environment when the tag workflow asks for approval.
+3. If the cause is temporary, run the failed jobs again. If the code or workflow is wrong, merge a fix and release the next version. A version already uploaded to the registry can never be uploaded again.

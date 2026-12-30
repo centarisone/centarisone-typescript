@@ -1,7 +1,6 @@
 {
   "name": "centarisone",
   "version": "0.1.0",
-  "private": true,
   "description": "CentarisOne SDK for JavaScript servers: sign-in, token checks and permission checks.",
   "license": "MIT",
   "repository": {
@@ -18,6 +17,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
