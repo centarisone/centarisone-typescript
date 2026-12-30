@@ -204,7 +204,7 @@ export async function signOut(request: Request, sessionId: string): Promise<Resp
 }
 ```
 
-`isAvailable` says that CentarisOne answers. It does not say that CentarisOne ended the session. `revoke` can hold this answer for `timeoutSeconds`; on Workers, give it to `waitUntil` in place of `await`. If people share a computer, decide if a sign-out must also work while CentarisOne is down: it then ends your session, and the next sign-in can go through without a question.
+`isAvailable` says that CentarisOne answers. It does not say that CentarisOne ended the session. `revoke` can hold this answer for `timeoutSeconds`; on Workers, give it to `waitUntil` in place of `await`. If people share a computer, decide if a sign-out must also work while CentarisOne is down: it then ends your session, and the next sign-in can go through without a question. Give an open route that calls `isAvailable` a rate limit: each call sends a request.
 
 ### Call an API from a service
 
