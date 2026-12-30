@@ -107,10 +107,11 @@ export async function callback(request: Request): Promise<Response> {
   const done = await pending.remove(waiting.attempt);
   if (query.has('error')) return redirect('/sign-in?error=refused', [done]);
   try {
-    const tokens = await client.exchangeCode(waiting.attempt, answer);
-    const { accessToken, refreshToken = '', expiresIn = 0 } = tokens;
+    // Before the code goes out: a `revoke` after it also ends the new refresh token.
     const earlier = /(?:^|; )__Host-session=([\w-]+)/.exec(request.headers.get('cookie') ?? '');
     if (earlier?.[1]) await endSession(earlier[1]);
+    const tokens = await client.exchangeCode(waiting.attempt, answer);
+    const { accessToken, refreshToken = '', expiresIn = 0 } = tokens;
     const id = crypto.randomUUID();
     const startedAt = Date.now();
     const expiresAt = startedAt + expiresIn * 1000;
@@ -163,11 +164,7 @@ async function renew(id: string): Promise<Session | undefined> {
   try {
     const { accessToken, refreshToken, expiresIn = 0, accessClaims } = await client.refresh(session.refreshToken);
     if (accessClaims.sub !== session.sub) throw new Error('the token is for another person');
-    if (!sessions.has(id)) {
-      // The person signed out in the meantime.
-      await client.revoke(refreshToken);
-      return undefined;
-    }
+    if (!sessions.has(id)) return undefined; // signed out in the meantime
     const renewed = { ...session, accessToken, refreshToken, expiresAt: Date.now() + expiresIn * 1000 };
     sessions.set(id, renewed);
     return renewed;
@@ -263,6 +260,7 @@ export async function updateStock(request: Request): Promise<Response> {
 - Before you act on a callback with `error`, call `checkCallback`. If it throws, ignore the callback and keep the attempt.
 - Never send a token to the browser in the data of a page.
 - Take the tokens out of an answer by name. `{ ...tokens }` and `JSON.stringify(tokens)` leave them out, so that no log shows them.
+- `revoke` ends every refresh token that your application has from the same sign-in at CentarisOne, not only the one you send.
 - Before you do anything else with the answer of `refresh`, store the new refresh token. The old one is used up.
 - Let one `refresh` run at a time for each sign-in. A refresh token that is used twice ends the whole sign-in.
 - If an `UnavailableError` has `requestSent: true`, do not send the code or refresh token again. The person signs in again.
