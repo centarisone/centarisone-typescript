@@ -25,9 +25,9 @@ function newShared({ ISSUER: issuer, CLIENT_ID, CLIENT_SECRET, PROJECT: projectN
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    shared ??= newShared(env);
-    const { web, verifier, pending } = shared;
     const { pathname, searchParams } = new URL(request.url);
+    if (shared === undefined || searchParams.has('restart')) shared = newShared(env);
+    const { web, verifier, pending } = shared;
     const cookies = request.headers.get('cookie');
     try {
       if (pathname === '/start') {
@@ -44,6 +44,11 @@ export default {
         return Response.json({ sub: idClaims.sub, returnTo: waiting.returnTo, refreshToken });
       }
       const token = request.headers.get('authorization')?.slice('Bearer '.length) ?? '';
+      if (pathname === '/leave') {
+        verifier.verifyAccessToken(token).catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return new Response('gone');
+      }
       const { sub } = await verifier.verifyAccessToken(token);
       return Response.json({ sub });
     } catch (error) {

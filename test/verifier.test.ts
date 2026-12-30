@@ -49,10 +49,19 @@ describe('Verifier', () => {
     expect(issuer.sentTo('/oauth/v2/keys')).toHaveLength(2);
   });
 
-  it('may be set up with a slash that the discovery document does not have', async () => {
-    const issuer = new FakeIssuer();
-    const verifier = new Verifier({ issuer: `${issuer.url}/`, projectNumber: PROJECT, fetch: issuer.fetch });
-    expect((await verifier.verifyAccessToken(issuer.accessToken())).sub).toBe(PERSON);
+  it('takes the slash that only the discovery document has', async () => {
+    const { issuer, verifier } = setUp();
+    const iss = `${issuer.url}/`;
+    const document = {
+      issuer: iss,
+      authorization_endpoint: `${issuer.url}/oauth/v2/authorize`,
+      token_endpoint: `${issuer.url}/oauth/v2/token`,
+      jwks_uri: `${issuer.url}/oauth/v2/keys`
+    };
+    issuer.answers.set('/.well-known/openid-configuration', { status: 200, body: JSON.stringify(document) });
+    expect((await verifier.verifyAccessToken(issuer.accessToken({ iss }))).sub).toBe(PERSON);
+    const refused = verifier.verifyAccessToken(issuer.accessToken());
+    await expect(refused).rejects.toMatchObject({ reason: 'wrong_issuer' });
   });
 
   it('needs a project number', () => {

@@ -77,6 +77,25 @@ describe('in the runtime of Cloudflare Workers', () => {
     delay = 150;
   }, 20_000);
 
+  it('says that CentarisOne is not available when the request that asked for a new key has ended', async () => {
+    await get('/api?restart', { authorization: `Bearer ${issuer.accessToken()}` });
+    delay = 1000;
+    issuer.key = newKey('key-4');
+    issuer.published = [...issuer.published, issuer.key.jwk];
+    const authorization = `Bearer ${issuer.accessToken()}`;
+    await get('/leave', { authorization });
+    expect(await check(issuer.accessToken())).toMatch(/^UnavailableError/);
+    delay = 150;
+  });
+
+  it('reads the keys again when the request that asked for them has ended', async () => {
+    delay = 1000;
+    await get('/leave?restart', { authorization: `Bearer ${issuer.accessToken()}` });
+    const tokens = Array.from({ length: 4 }, () => issuer.accessToken());
+    expect(await Promise.all(tokens.map(check))).toEqual(tokens.map(() => PERSON));
+    delay = 150;
+  }, 15_000);
+
   it('signs a person in', async () => {
     const start = (await (await get('/start')).json()) as { authorizeUrl: string; cookie: string };
     const callback = new URLSearchParams(issuer.authorize(start.authorizeUrl));

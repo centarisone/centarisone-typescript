@@ -1,6 +1,6 @@
 import { UnavailableError } from './errors.js';
 import type { KeySet } from './key-set.js';
-import { afterSeconds, monotonicSeconds, SharedCall, within, type After, type Clock } from './shared-call.js';
+import { afterSeconds, monotonicSeconds, SharedCall, type After, type Clock } from './shared-call.js';
 import { toBytes } from './text.js';
 
 const MAX_KID_BYTES = 256;
@@ -22,7 +22,6 @@ export class KeyCache {
   readonly #fetchKeys: () => Promise<KeySet>;
   readonly #ttlSeconds: number;
   readonly #clock: Clock;
-  readonly #after: After;
   readonly #fetch: SharedCall<KeySet>;
   #keys: KeySet = new Map();
   #fetchedAt: number | undefined;
@@ -35,8 +34,7 @@ export class KeyCache {
     this.#fetchKeys = fetchKeys;
     this.#ttlSeconds = ttlSeconds;
     this.#clock = clock ?? monotonicSeconds;
-    this.#after = after ?? afterSeconds;
-    this.#fetch = new SharedCall(fetchLimitSeconds, this.#clock);
+    this.#fetch = new SharedCall(fetchLimitSeconds, this.#clock, after ?? afterSeconds);
   }
 
   /** For a token that anybody can send. `undefined`: the issuer has no such key. */
@@ -58,7 +56,14 @@ export class KeyCache {
     // On Workers a fetch ends with the request that started it, so that one waits to the end.
     const isBrief = running !== undefined && isFresh;
     const seconds = isBrief ? WAIT_WHILE_FRESH_SECONDS : this.#fetch.limitSeconds;
-    return (await this.#wait(running ?? this.#start(kid), seconds)).get(kid);
+    const keys = await this.#fetch.wait(running ?? this.#start(kid), seconds);
+    if (keys !== undefined) return keys.get(kid);
+    if (!isFresh) return this.find(kid);
+    // Counts as a failed fetch, so that requests which end early cannot cause one fetch each.
+    const error = new UnavailableError('the fetch of the keys was cut off', { requestSent: false });
+    this.#lastFailure = { at: this.#clock(), error };
+    this.#unknownKidEndedAt = this.#clock();
+    throw error;
   }
 
   /** Only for a token that just came from the token endpoint: it has no pause and no short wait. */
@@ -69,18 +74,18 @@ export class KeyCache {
 
     const running = this.#fetch.running;
     if (running !== undefined) {
-      const key = (await this.#wait(running, this.#fetch.limitSeconds)).get(kid);
+      const key = (await this.#fetch.wait(running))?.get(kid);
       if (key !== undefined) return key;
       // That fetch can be one that began before the token was signed.
     }
-    const own = this.#fetch.running ?? this.#start();
-    return (await this.#wait(own, this.#fetch.limitSeconds)).get(kid);
+    const keys = await this.#fetch.wait(this.#fetch.running ?? this.#start());
+    return keys === undefined ? this.findIssued(kid) : keys.get(kid);
   }
 
   async warm(): Promise<void> {
     if (this.#isFresh()) return;
     this.#throwRecentFailure();
-    await this.#wait(this.#fetch.running ?? this.#start(), this.#fetch.limitSeconds);
+    if ((await this.#fetch.wait(this.#fetch.running ?? this.#start())) === undefined) await this.warm();
   }
 
   #isFresh(): boolean {
@@ -97,17 +102,13 @@ export class KeyCache {
     }
   }
 
-  #wait(fetch: { startedAt: number; answer: Promise<KeySet> }, secondsFromStart: number): Promise<KeySet> {
-    return within(fetch.answer, fetch.startedAt + secondsFromStart - this.#clock(), this.#after);
-  }
-
   #start(kid?: string) {
     const startedAt = this.#clock();
     const isForUnknownKid = this.#isFresh();
     return this.#fetch.start(this.#fetchKeys, (result) => {
       if (isForUnknownKid) this.#unknownKidEndedAt = this.#clock();
       if (result.status === 'rejected') {
-        this.#lastFailure = { at: this.#clock(), error: asUnavailable(result.reason) };
+        this.#lastFailure = { at: this.#clock(), error: result.reason as UnavailableError };
         return;
       }
       this.#lastFailure = undefined;
@@ -121,10 +122,4 @@ export class KeyCache {
 
 function isPossible(kid: string): boolean {
   return kid !== '' && toBytes(kid).length <= MAX_KID_BYTES;
-}
-
-function asUnavailable(reason: unknown): UnavailableError {
-  return reason instanceof UnavailableError
-    ? reason
-    : new UnavailableError('the keys cannot be read', { requestSent: false });
 }

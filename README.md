@@ -122,28 +122,38 @@ export async function callback(request: Request): Promise<Response> {
 
 ```ts
 // session.ts
-import { UnavailableError } from 'centarisone';
+import { InvalidClientError, UnavailableError } from 'centarisone';
 import { client, sessions, type Session } from './auth.js';
 
 const renewals = new Map<string, Promise<Session | undefined>>();
+const isLive = ({ expiresAt }: Session) => expiresAt > Date.now() + 30_000;
 
-// `undefined`: the person signs in again. An UnavailableError: answer 503 and keep the session.
+// `undefined`: the person signs in again. An error: log it, answer 503 and keep the session.
 export async function liveSession(id: string): Promise<Session | undefined> {
   const session = sessions.get(id);
-  if (session === undefined || session.expiresAt > Date.now() + 30_000) return session;
-  const renewal = renewals.get(id) ?? renew(id, session).finally(() => renewals.delete(id));
+  if (session === undefined || isLive(session)) return session;
+  const renewal = renewals.get(id) ?? renew(id).finally(() => renewals.delete(id));
   renewals.set(id, renewal);
   return renewal;
 }
 
-async function renew(id: string, session: Session): Promise<Session | undefined> {
+async function renew(id: string): Promise<Session | undefined> {
+  // Read it again: somebody else can have renewed it since.
+  const session = sessions.get(id);
+  if (session === undefined || isLive(session)) return session;
   try {
     const { accessToken, refreshToken, expiresIn = 0, accessClaims } = await client.refresh(session.refreshToken);
     if (accessClaims.sub !== session.sub) throw new Error('the token is for another person');
+    if (!sessions.has(id)) {
+      // The person signed out in the meantime.
+      await client.revoke(refreshToken);
+      return undefined;
+    }
     const renewed = { ...session, accessToken, refreshToken, expiresAt: Date.now() + expiresIn * 1000 };
     sessions.set(id, renewed);
     return renewed;
   } catch (error) {
+    if (error instanceof InvalidClientError) throw error;
     if (error instanceof UnavailableError && !error.requestSent) throw error;
     sessions.delete(id);
     return undefined;
@@ -151,7 +161,10 @@ async function renew(id: string, session: Session): Promise<Session | undefined>
 }
 ```
 
-`renewals` keeps one renewal at a time in one process. If you have more servers, use a lock in your store.
+`renewals` keeps one renewal at a time in one Node.js process. On Cloudflare Workers, or with more than one server, use a lock in your store in place of it:
+
+1. Take the lock of the session, and then call `renew`. It reads the session again, because the old refresh token must not go out a second time.
+2. Store the renewed session with an update that does not insert, so that a session that ended does not come back.
 
 ### Sign out
 
@@ -164,7 +177,10 @@ export async function signOut(request: Request, sessionId: string): Promise<Resp
     return new Response('CentarisOne does not answer. You are still signed in.', { status: 503 });
   }
   const url = await client.signOutUrl({ returnTo: `${origin}/bye` });
+  const session = sessions.get(sessionId);
   sessions.delete(sessionId);
+  // The browser can fail to reach CentarisOne, so end the refresh token here too.
+  if (session?.refreshToken) await client.revoke(session.refreshToken).catch(() => {});
   return redirect(url, [sessionCookie('', 0), ...pending.removeAll(request.headers.get('cookie'))]);
 }
 ```

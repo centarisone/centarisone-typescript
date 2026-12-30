@@ -15,7 +15,7 @@ export type Decision = {
 };
 
 /** Take the attributes from data that your server trusts, never from the request. */
-export type Resource = { type: string; id: string; attributes?: Record<string, unknown> };
+export type Resource = { type: string; id: string; attributes?: Record<string, unknown> | undefined };
 
 export type PermissionQuestion = HttpOptions & {
   issuer: string;

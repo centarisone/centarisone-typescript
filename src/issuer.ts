@@ -4,7 +4,7 @@ import type { Http } from './http.js';
 import { verifySignature, type JwtOutcome } from './jwt.js';
 import { KeyCache } from './key-cache.js';
 import { readKeySet, type KeySet } from './key-set.js';
-import { afterSeconds, monotonicSeconds, SharedCall, within } from './shared-call.js';
+import { afterSeconds, monotonicSeconds, SharedCall } from './shared-call.js';
 import { isHttpsOrLocal, parseJson, parseUrl } from './text.js';
 
 const KEYS_TTL_SECONDS = 300;
@@ -35,7 +35,7 @@ export class Issuer {
     }
     this.base = withoutLastSlash(issuer);
     this.#http = http;
-    this.#firstRead = new SharedCall(http.timeoutSeconds, monotonicSeconds);
+    this.#firstRead = new SharedCall(http.timeoutSeconds, monotonicSeconds, afterSeconds);
     this.#keys = new KeyCache({
       fetchKeys: () => this.#readKeys(),
       ttlSeconds: KEYS_TTL_SECONDS,
@@ -53,11 +53,7 @@ export class Issuer {
           () => this.#readDocument(),
           () => {}
         );
-      return within(
-        read.answer,
-        read.startedAt + this.#firstRead.limitSeconds - monotonicSeconds(),
-        afterSeconds
-      );
+      return (await this.#firstRead.wait(read)) ?? this.discovery();
     }
     if (monotonicSeconds() < this.#readAgainAt) return known;
     // The others go on with the old document while this caller reads it again.

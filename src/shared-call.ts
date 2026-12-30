@@ -20,22 +20,25 @@ export async function within<T>(call: Promise<T>, seconds: number, after: After)
   return Promise.race([call, limit.promise]).finally(stop);
 }
 
-/** On Workers a cancelled request leaves a promise that never settles: after `limitSeconds` it counts as dead. */
+export type Running<T> = { startedAt: number; answer: Promise<T> };
+
+/** On Workers a call ends without an answer when the request that started it ends. */
 export class SharedCall<T> {
-  #running: { startedAt: number; answer: Promise<T> } | undefined;
+  #running: Running<T> | undefined;
 
   constructor(
     readonly limitSeconds: number,
-    private readonly clock: Clock
+    private readonly clock: Clock,
+    private readonly after: After
   ) {}
 
-  get running(): { startedAt: number; answer: Promise<T> } | undefined {
+  get running(): Running<T> | undefined {
     const running = this.#running;
     return running && this.clock() <= running.startedAt + this.limitSeconds ? running : undefined;
   }
 
   /** `settle` runs once, before anybody gets the answer, and not for a call that was given up. */
-  start(call: () => Promise<T>, settle: (result: PromiseSettledResult<T>) => void) {
+  start(call: () => Promise<T>, settle: (result: PromiseSettledResult<T>) => void): Running<T> {
     const end = (result: PromiseSettledResult<T>) => {
       if (this.#running !== running) return;
       this.#running = undefined;
@@ -47,14 +50,30 @@ export class SharedCall<T> {
         return value;
       },
       (reason: unknown) => {
-        end({ status: 'rejected', reason });
-        throw reason;
+        const error = asUnavailable(reason);
+        end({ status: 'rejected', reason: error });
+        throw error;
       }
     );
-    // Everyone who waits can have given up by the time it fails.
-    answer.catch(() => {});
     const running = { startedAt: this.clock(), answer };
     this.#running = running;
     return running;
   }
+
+  /** `undefined`: the call ended without an answer, and is forgotten. */
+  async wait(running: Running<T>, secondsFromStart = this.limitSeconds): Promise<T | undefined> {
+    try {
+      return await within(running.answer, running.startedAt + secondsFromStart - this.clock(), this.after);
+    } catch (error) {
+      if (error instanceof UnavailableError) throw error;
+      if (this.#running === running) this.#running = undefined;
+      return undefined;
+    }
+  }
+}
+
+function asUnavailable(reason: unknown): UnavailableError {
+  return reason instanceof UnavailableError
+    ? reason
+    : new UnavailableError('the answer cannot be read', { requestSent: false });
 }
