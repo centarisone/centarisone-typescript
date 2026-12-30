@@ -132,6 +132,22 @@ describe('beginLogin', () => {
     });
   });
 
+  it.each([undefined, 'login', 'login select_account'])(
+    'sends an account action with prompt %s',
+    async (prompt) => {
+      const { authorizeUrl } = await client.beginLogin({ accountAction: 'add_second_factor', prompt });
+      const params = new URL(authorizeUrl).searchParams;
+      expect(params.get('centarisone_action')).toBe('add_second_factor');
+      expect(params.get('prompt')).toBe(prompt ?? 'login');
+    }
+  );
+
+  it('sends no account action and no prompt of its own', async () => {
+    const params = new URL((await client.beginLogin()).authorizeUrl).searchParams;
+    expect(params.has('centarisone_action')).toBe(false);
+    expect(params.has('prompt')).toBe(false);
+  });
+
   it('reads the discovery document once for sign-ins that start together', async () => {
     await Promise.all([client.beginLogin(), client.beginLogin(), client.beginLogin()]);
     expect(issuer.sentTo(DISCOVERY)).toHaveLength(1);
@@ -151,7 +167,10 @@ describe('beginLogin', () => {
     { organizationNumber: '1' },
     { organizationNumber: '' },
     { scopes: [] },
-    { scopes: ['email', 'openid2'] }
+    { scopes: ['email', 'openid2'] },
+    { accountAction: '' },
+    { accountAction: 'add_email', prompt: 'none' },
+    { accountAction: 'add_email', prompt: '' }
   ])('refuses %j without a request', async (options) => {
     await expect(client.beginLogin(options)).rejects.toThrow(InvalidArgumentError);
     expect(issuer.requests).toEqual([]);
