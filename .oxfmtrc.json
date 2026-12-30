@@ -3,5 +3,5 @@
   "printWidth": 110,
   "singleQuote": true,
   "trailingComma": "none",
-  "ignorePatterns": ["**/*.md", "contract/**", "pnpm-lock.yaml"]
+  "ignorePatterns": [".release-please-manifest.json", "**/*.md", "contract/**", "pnpm-lock.yaml"]
 }
