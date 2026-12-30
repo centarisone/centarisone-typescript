@@ -43,9 +43,16 @@ export default {
         const { idClaims, refreshToken } = await web.exchangeCode(waiting.attempt, callback);
         return Response.json({ sub: idClaims.sub, returnTo: waiting.returnTo, refreshToken });
       }
+      if (pathname === '/service') {
+        const { accessClaims } = await web.clientCredentials();
+        return Response.json({ sub: accessClaims.sub });
+      }
       const token = request.headers.get('authorization')?.slice('Bearer '.length) ?? '';
       if (pathname === '/leave') {
-        verifier.verifyAccessToken(token).catch(() => {});
+        const call = searchParams.has('sign-in')
+          ? web.clientCredentials()
+          : verifier.verifyAccessToken(token);
+        call.catch(() => {});
         await new Promise((resolve) => setTimeout(resolve, 100));
         return new Response('gone');
       }

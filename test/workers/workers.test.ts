@@ -85,14 +85,32 @@ describe('in the runtime of Cloudflare Workers', () => {
     const authorization = `Bearer ${issuer.accessToken()}`;
     await get('/leave', { authorization });
     expect(await check(issuer.accessToken())).toMatch(/^UnavailableError/);
+    const before = issuer.sentTo('/oauth/v2/keys').length;
+    // A failed fetch holds others back for a second; the pause goes on after it.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    for (const kid of ['made-up-1', 'made-up-2', 'made-up-3']) {
+      issuer.key = newKey(kid);
+      await get('/leave', { authorization: `Bearer ${issuer.accessToken()}` });
+    }
+    expect(issuer.sentTo('/oauth/v2/keys')).toHaveLength(before);
+    issuer.key = newKey('key-5');
+    issuer.published = [...issuer.published, issuer.key.jwk];
     delay = 150;
-  });
+  }, 15_000);
 
   it('reads the keys again when the request that asked for them has ended', async () => {
     delay = 1000;
     await get('/leave?restart', { authorization: `Bearer ${issuer.accessToken()}` });
     const tokens = Array.from({ length: 4 }, () => issuer.accessToken());
     expect(await Promise.all(tokens.map(check))).toEqual(tokens.map(() => PERSON));
+    delay = 150;
+  }, 15_000);
+
+  it('spends no code without keys when the request that asked for them has ended', async () => {
+    delay = 1000;
+    await get('/leave?restart&sign-in');
+    const response = await get('/service');
+    expect(await response.json()).toEqual({ sub: CLIENT_ID });
     delay = 150;
   }, 15_000);
 

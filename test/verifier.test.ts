@@ -49,6 +49,16 @@ describe('Verifier', () => {
     expect(issuer.sentTo('/oauth/v2/keys')).toHaveLength(2);
   });
 
+  it.each(['/.well-known/openid-configuration', '/oauth/v2/keys'])(
+    'asks once when the answer of %s is too large',
+    async (path) => {
+      const { issuer, verifier } = setUp();
+      issuer.answers.set(path, { status: 200, body: 'x'.repeat(1024 * 1024 + 1) });
+      await expect(verifier.verifyAccessToken(issuer.accessToken())).rejects.toThrow(UnavailableError);
+      expect(issuer.sentTo(path)).toHaveLength(1);
+    }
+  );
+
   it('takes the slash that only the discovery document has', async () => {
     const { issuer, verifier } = setUp();
     const iss = `${issuer.url}/`;

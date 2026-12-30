@@ -180,12 +180,16 @@ export async function signOut(request: Request, sessionId: string): Promise<Resp
   const session = sessions.get(sessionId);
   sessions.delete(sessionId);
   // The browser can fail to reach CentarisOne, so end the refresh token here too.
-  if (session?.refreshToken) await client.revoke(session.refreshToken).catch(() => {});
+  try {
+    if (session?.refreshToken) await client.revoke(session.refreshToken);
+  } catch (error) {
+    console.error('the refresh token is not revoked', error);
+  }
   return redirect(url, [sessionCookie('', 0), ...pending.removeAll(request.headers.get('cookie'))]);
 }
 ```
 
-`isAvailable` says that CentarisOne answers. It does not say that CentarisOne ended the session.
+`isAvailable` says that CentarisOne answers. It does not say that CentarisOne ended the session. `revoke` can hold this answer for `timeoutSeconds`; on Workers, give it to `waitUntil` in place of `await`.
 
 ### Call an API from a service
 
