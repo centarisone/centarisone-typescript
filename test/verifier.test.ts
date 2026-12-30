@@ -37,6 +37,24 @@ describe('Verifier', () => {
     await expect(verifier.verifyAccessToken(issuer.accessToken())).rejects.toThrow(UnavailableError);
   });
 
+  it('fetches once for many made-up key IDs', async () => {
+    const { issuer, verifier } = setUp();
+    await verifier.verifyAccessToken(issuer.accessToken());
+    const { key } = issuer;
+    for (const kid of ['made-up-1', 'made-up-2', 'made-up-3']) {
+      issuer.key = { ...key, kid };
+      const refused = verifier.verifyAccessToken(issuer.accessToken());
+      await expect(refused).rejects.toMatchObject({ reason: 'signature' });
+    }
+    expect(issuer.sentTo('/oauth/v2/keys')).toHaveLength(2);
+  });
+
+  it('may be set up with a slash that the discovery document does not have', async () => {
+    const issuer = new FakeIssuer();
+    const verifier = new Verifier({ issuer: `${issuer.url}/`, projectNumber: PROJECT, fetch: issuer.fetch });
+    expect((await verifier.verifyAccessToken(issuer.accessToken())).sub).toBe(PERSON);
+  });
+
   it('needs a project number', () => {
     expect(() => new Verifier({ issuer: 'https://a.example.com', projectNumber: '' })).toThrow(
       InvalidArgumentError

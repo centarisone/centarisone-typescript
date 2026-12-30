@@ -31,12 +31,12 @@ export type WebClientOptions = HttpOptions & {
 
 export type LoginOptions = {
   /** The 16 digits of the organization to sign in to. */
-  organizationNumber?: string;
+  organizationNumber?: string | undefined;
   /** The default is `openid email profile offline_access`. Your own must hold `openid`. */
-  scopes?: readonly string[];
-  idpHint?: string;
-  loginHint?: string;
-  prompt?: string;
+  scopes?: readonly string[] | undefined;
+  idpHint?: string | undefined;
+  loginHint?: string | undefined;
+  prompt?: string | undefined;
 };
 
 export type Login = {
@@ -217,8 +217,8 @@ export class WebClient {
   }
 
   /**
-   * Asks CentarisOne now, for at most 3 seconds. Call it before you send the browser there, so that you can
-   * show a message of your own when it is down.
+   * Asks CentarisOne now, for at most 3 seconds. Call it before a sign-in or a sign-out, so that you can show a
+   * message of your own when it is down. `true` says that CentarisOne answers, not that it ended a session.
    */
   isAvailable(): Promise<boolean> {
     return this.#issuer.isAvailable();

@@ -21,8 +21,8 @@ export type PermissionQuestion = HttpOptions & {
   issuer: string;
   accessToken: string;
   permission: string;
-  resource?: Resource;
-  context?: Record<string, unknown>;
+  resource?: Resource | undefined;
+  context?: Record<string, unknown> | undefined;
 };
 
 /**

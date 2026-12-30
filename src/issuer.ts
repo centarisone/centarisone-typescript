@@ -4,7 +4,7 @@ import type { Http } from './http.js';
 import { verifySignature, type JwtOutcome } from './jwt.js';
 import { KeyCache } from './key-cache.js';
 import { readKeySet, type KeySet } from './key-set.js';
-import { afterSeconds, monotonicSeconds, SharedCall, within, type Clock } from './shared-call.js';
+import { afterSeconds, monotonicSeconds, SharedCall, within } from './shared-call.js';
 import { isHttpsOrLocal, parseJson, parseUrl } from './text.js';
 
 const KEYS_TTL_SECONDS = 300;
@@ -19,32 +19,28 @@ export function isSameIssuer(a: string, b: string): boolean {
   return withoutLastSlash(a) === withoutLastSlash(b);
 }
 
-/** One issuer, with its discovery document and its keys. It sends no request until it is asked something. */
 export class Issuer {
   /** As configured, without a `/` at the end. */
   readonly base: string;
   readonly #http: Http;
-  readonly #clock: Clock;
   readonly #keys: KeyCache;
   readonly #firstRead: SharedCall<Discovery>;
   #document: Discovery | undefined;
   #readAgainAt = 0;
 
-  constructor(issuer: string, http: Http, clock: Clock = monotonicSeconds) {
+  constructor(issuer: string, http: Http) {
     const url = parseUrl(issuer);
     if (url === undefined || issuer.includes('?') || !isHttpsOrLocal(url)) {
       throw new InvalidArgumentError('issuer is not an https address');
     }
     this.base = withoutLastSlash(issuer);
     this.#http = http;
-    this.#clock = clock;
-    this.#firstRead = new SharedCall(http.timeoutSeconds, clock);
+    this.#firstRead = new SharedCall(http.timeoutSeconds, monotonicSeconds);
     this.#keys = new KeyCache({
       fetchKeys: () => this.#readKeys(),
       ttlSeconds: KEYS_TTL_SECONDS,
       // The document can come before the keys.
-      fetchLimitSeconds: 2 * http.timeoutSeconds,
-      clock
+      fetchLimitSeconds: 2 * http.timeoutSeconds
     });
   }
 
@@ -57,11 +53,15 @@ export class Issuer {
           () => this.#readDocument(),
           () => {}
         );
-      return within(read.answer, read.startedAt + this.#firstRead.limitSeconds - this.#clock(), afterSeconds);
+      return within(
+        read.answer,
+        read.startedAt + this.#firstRead.limitSeconds - monotonicSeconds(),
+        afterSeconds
+      );
     }
-    if (this.#clock() < this.#readAgainAt) return known;
+    if (monotonicSeconds() < this.#readAgainAt) return known;
     // The others go on with the old document while this caller reads it again.
-    this.#readAgainAt = this.#clock() + DOCUMENT_RETRY_SECONDS;
+    this.#readAgainAt = monotonicSeconds() + DOCUMENT_RETRY_SECONDS;
     return this.#readDocument().catch(() => known);
   }
 
@@ -72,7 +72,6 @@ export class Issuer {
     return document;
   }
 
-  /** Asks CentarisOne now, whatever is in the cache. */
   async isAvailable(): Promise<boolean> {
     try {
       await this.#readDocument(Math.min(AVAILABLE_LIMIT_SECONDS, this.#http.timeoutSeconds));
@@ -116,7 +115,7 @@ export class Issuer {
     if (!isSameIssuer(document.issuer, this.base))
       throw unusable('the discovery document is of another issuer');
     this.#document = document;
-    this.#readAgainAt = this.#clock() + DOCUMENT_TTL_SECONDS;
+    this.#readAgainAt = monotonicSeconds() + DOCUMENT_TTL_SECONDS;
     return document;
   }
 

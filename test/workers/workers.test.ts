@@ -13,6 +13,7 @@ describe('in the runtime of Cloudflare Workers', () => {
   let issuer: FakeIssuer;
   let worker: Awaited<ReturnType<typeof unstable_startWorker>>;
   let base: URL;
+  let delay = 150;
 
   beforeAll(async () => {
     server = createServer(async (request, response) => {
@@ -23,15 +24,15 @@ describe('in the runtime of Cloudflare Workers', () => {
         headers,
         body
       });
-      // Slow enough for the other requests to arrive while this one runs.
-      setTimeout(async () => response.writeHead(answer.status).end(await answer.text()), 150);
+      setTimeout(async () => response.writeHead(answer.status).end(await answer.text()), delay);
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     issuer = new FakeIssuer(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
     worker = await unstable_startWorker({
       name: 'centarisone-test',
       entrypoint: join(import.meta.dirname, 'worker.ts'),
-      compatibilityDate: '2026-12-01',
+      compatibilityDate: '2025-04-01',
+      compatibilityFlags: ['nodejs_compat'],
       bindings: {
         ISSUER: plain(issuer.url),
         CLIENT_ID: plain(CLIENT_ID),
@@ -67,6 +68,14 @@ describe('in the runtime of Cloudflare Workers', () => {
     const tokens = Array.from({ length: 8 }, () => issuer.accessToken());
     expect(await Promise.all(tokens.map(check))).toEqual(tokens.map(() => PERSON));
   });
+
+  it('learns a new signing key also when core is slow', async () => {
+    delay = 2500;
+    issuer.key = newKey('key-3');
+    issuer.published = [...issuer.published, issuer.key.jwk];
+    await expect.poll(() => check(issuer.accessToken()), { timeout: 15_000 }).toBe(PERSON);
+    delay = 150;
+  }, 20_000);
 
   it('signs a person in', async () => {
     const start = (await (await get('/start')).json()) as { authorizeUrl: string; cookie: string };

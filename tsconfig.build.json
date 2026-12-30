@@ -15,6 +15,7 @@
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "declaration": true,
+    "stripInternal": true,
     "rootDir": "src",
     "outDir": "dist"
   },

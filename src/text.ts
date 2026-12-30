@@ -63,7 +63,6 @@ export function parseUrl(text: unknown): URL | undefined {
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
-/** Tokens and secrets go there: `https`, or `http` to this machine. */
 export function isHttpsOrLocal(url: URL): boolean {
   return url.protocol === 'https:' || LOCAL_HOSTS.has(url.hostname);
 }
@@ -87,7 +86,6 @@ export function randomText(): string {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 }
 
-/** `address` with `params` added to its query. One without a value is left out. */
 export function withQuery(address: string, params: Record<string, string | undefined>): string {
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(params)) if (value !== undefined) query.append(name, value);

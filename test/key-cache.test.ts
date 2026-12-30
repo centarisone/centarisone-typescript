@@ -99,7 +99,7 @@ describe('KeyCache', () => {
     expect(fetched()).toBe(2);
   });
 
-  it('waits at most 2 seconds from the start of a fetch while the set is fresh', async () => {
+  it('lets the others wait at most 2 seconds from the start of a fetch while the set is fresh', async () => {
     const { cache, answer, goTo, fetched } = setUp();
     void cache.find('a');
     await answer('a');
@@ -109,9 +109,12 @@ describe('KeyCache', () => {
     const follower = cache.find('y');
     expect(await stateOf(follower)).toBe('waiting');
     await goTo(22);
-    expect(await Promise.all([leader, follower].map(stateOf))).toEqual(['unavailable', 'unavailable']);
+    expect(await stateOf(follower)).toBe('unavailable');
     expect(await stateOf(cache.find('z'))).toBe('unavailable');
     expect(await stateOf(cache.find('a'))).toBe('found');
+    expect(await stateOf(leader), 'on Workers its fetch ends with it').toBe('waiting');
+    await answer('a', 'x');
+    expect(await stateOf(leader)).toBe('found');
     expect(fetched()).toBe(2);
   });
 
@@ -219,6 +222,66 @@ describe('KeyCache', () => {
     await answer('a');
     expect(await stateOf(issued)).toBe('unknown');
     expect(fetched()).toBe(3);
+  });
+
+  it('counts the time to live from the start of the fetch', async () => {
+    const { cache, answer, goTo, fetched } = setUp(300);
+    void cache.find('a');
+    await goTo(5);
+    await answer('a');
+    await goTo(299);
+    expect(await stateOf(cache.find('a'))).toBe('found');
+    await goTo(300);
+    void cache.find('a');
+    expect(fetched()).toBe(2);
+  });
+
+  it('gives a recent failure to every kind of caller', async () => {
+    const { cache, fail, fetched } = setUp();
+    void cache.find('a');
+    await fail();
+    const lookups = [cache.find('a'), cache.findIssued('a'), cache.warm().then(() => undefined)];
+    expect(await Promise.all(lookups.map(stateOf))).toEqual(lookups.map(() => 'unavailable'));
+    expect(fetched()).toBe(1);
+  });
+
+  it('forgets a failure after a good fetch', async () => {
+    const { cache, answer, fail, goTo } = setUp();
+    void cache.find('a');
+    await fail();
+    await goTo(1);
+    void cache.find('a');
+    await answer('a');
+    void cache.find('x');
+    await answer('a');
+    expect(await stateOf(cache.find('y'))).toBe('unknown');
+  });
+
+  it('shares the second fetch of tokens that were just issued', async () => {
+    const { cache, answer, fetched } = setUp();
+    void cache.find('a');
+    const issued = [cache.findIssued('new'), cache.findIssued('new')];
+    await answer('a');
+    expect(fetched()).toBe(2);
+    await answer('a', 'new');
+    expect(await Promise.all(issued.map(stateOf))).toEqual(['found', 'found']);
+  });
+
+  it('leaves no failure that nobody handles', async () => {
+    const seen: unknown[] = [];
+    const note = (reason: unknown) => void seen.push(reason);
+    process.on('unhandledRejection', note);
+    try {
+      const { cache, fail, goTo } = setUp();
+      const stuck = cache.find('a');
+      await goTo(10);
+      expect(await stateOf(stuck)).toBe('unavailable');
+      await fail();
+      await settled();
+      expect(seen).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', note);
+    }
   });
 
   it('warms once', async () => {

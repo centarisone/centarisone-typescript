@@ -119,6 +119,11 @@ describe('beginLogin', () => {
     });
   });
 
+  it('reads the discovery document once for sign-ins that start together', async () => {
+    await Promise.all([client.beginLogin(), client.beginLogin(), client.beginLogin()]);
+    expect(issuer.sentTo(DISCOVERY)).toHaveLength(1);
+  });
+
   it('makes new secrets for every attempt', async () => {
     const [a, b] = [await client.beginLogin(), await client.beginLogin()].map(({ attempt }) =>
       attempt.toStored()
@@ -211,6 +216,10 @@ describe('exchangeCode', () => {
     const { attempt, callback } = await atCallback();
     const other = newClient({ clientId: 'other' });
     await expect(other.exchangeCode(attempt, callback)).rejects.toThrow(AttemptMismatchError);
+    const elsewhere = { ...attempt.toStored(), issuer: 'https://other.example.com' };
+    const refused = client.exchangeCode(LoginAttempt.fromStored(elsewhere), callback);
+    await expect(refused).rejects.toThrow(AttemptMismatchError);
+    expect(issuer.tokenRequests).toEqual([]);
   });
 
   it('accepts an iss that differs in the last slash only', async () => {
@@ -245,11 +254,13 @@ describe('exchangeCode', () => {
     await expect(signIn()).rejects.toThrow(UnexpectedAnswerError);
   });
 
-  it('follows a new signing key', async () => {
+  it('follows new signing keys, also two in a moment', async () => {
     await signIn();
-    issuer.key = newKey('key-2');
-    issuer.published = [...issuer.published, issuer.key.jwk];
-    expect((await signIn()).idClaims.sub).toBe(PERSON);
+    for (const kid of ['key-2', 'key-3']) {
+      issuer.key = newKey(kid);
+      issuer.published = [...issuer.published, issuer.key.jwk];
+      expect((await signIn()).idClaims.sub).toBe(PERSON);
+    }
   });
 });
 
@@ -367,6 +378,37 @@ describe('when CentarisOne does not answer', () => {
     await expect(client.beginLogin()).rejects.toThrow(UnavailableError);
   });
 
+  it('isAvailable waits at most 3 seconds, and stops the request', async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | null | undefined;
+      client = newClient({
+        fetch: (_, init) => {
+          signal = init.signal;
+          return new Promise(() => {});
+        }
+      });
+      const answer = client.isAvailable();
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await answer).toBe(false);
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves no timer behind', async () => {
+    vi.useFakeTimers();
+    try {
+      await signIn();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('isAvailable asks every time', async () => {
     expect(await client.isAvailable()).toBe(true);
     issuer.answers.set(DISCOVERY, { status: 503, body: '' });
@@ -402,6 +444,9 @@ describe('after the sign-in', () => {
     expect(accessClaims).toMatchObject({ sub: CLIENT_ID, sid: '' });
     issuer.accessTokenChanges = { client_id: 'other' };
     await expect(client.clientCredentials()).rejects.toThrow(AccessTokenRefusedError);
+    issuer.accessTokenChanges = {};
+    vi.spyOn(issuer, 'accessToken').mockReturnValueOnce(issuer.accessToken({ sub: PERSON }));
+    await expect(client.clientCredentials()).rejects.toMatchObject({ reason: 'wrong_subject' });
   });
 
   it('revokes', async () => {

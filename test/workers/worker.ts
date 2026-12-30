@@ -13,12 +13,12 @@ function newShared({ ISSUER: issuer, CLIENT_ID, CLIENT_SECRET, PROJECT: projectN
     clientId: CLIENT_ID,
     clientSecret: CLIENT_SECRET,
     projectNumber,
-    timeoutSeconds: 2
+    timeoutSeconds: 5
   };
   const sealer = new Sealer('a secret of the application, long enough');
   return {
     web: new WebClient({ ...client, redirectUri: REDIRECT_URI }),
-    verifier: new Verifier({ issuer, projectNumber, timeoutSeconds: 2 }),
+    verifier: new Verifier({ issuer, projectNumber, timeoutSeconds: 5 }),
     pending: new PendingSignIns({ sealer, origin: 'https://app.example.com' })
   };
 }

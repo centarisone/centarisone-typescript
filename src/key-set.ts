@@ -3,10 +3,8 @@ import { fromBase64Url, isObject } from './text.js';
 const RS256 = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' } as const;
 const MIN_KEY_BITS = 2048;
 
-/** The keys that can check a token, by `kid`. */
 export type KeySet = ReadonlyMap<string, CryptoKey>;
 
-/** `undefined` when the document holds no usable key. */
 export async function readKeySet(document: unknown): Promise<KeySet | undefined> {
   const keys = isObject(document) ? document['keys'] : undefined;
   if (!Array.isArray(keys)) return undefined;

@@ -13,7 +13,6 @@ export const afterSeconds: After = (seconds, run) => {
 
 const tooLong = () => new UnavailableError('it took too long', { requestSent: false });
 
-/** The answer of `call`, or an `UnavailableError` after `seconds`. */
 export async function within<T>(call: Promise<T>, seconds: number, after: After): Promise<T> {
   if (seconds <= 0) throw tooLong();
   const limit = Promise.withResolvers<never>();
@@ -21,12 +20,7 @@ export async function within<T>(call: Promise<T>, seconds: number, after: After)
   return Promise.race([call, limit.promise]).finally(stop);
 }
 
-/**
- * One call at a time, shared by everyone who needs its answer.
- *
- * A call that runs longer than `limitSeconds` counts as dead. Cloudflare Workers can cancel the request
- * that a call belongs to, and then its promise never settles.
- */
+/** On Workers a cancelled request leaves a promise that never settles: after `limitSeconds` it counts as dead. */
 export class SharedCall<T> {
   #running: { startedAt: number; answer: Promise<T> } | undefined;
 
@@ -35,7 +29,6 @@ export class SharedCall<T> {
     private readonly clock: Clock
   ) {}
 
-  /** The running call, if there is one. */
   get running(): { startedAt: number; answer: Promise<T> } | undefined {
     const running = this.#running;
     return running && this.clock() <= running.startedAt + this.limitSeconds ? running : undefined;

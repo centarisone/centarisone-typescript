@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readKeySet } from '../src/key-set.js';
 import { verifySignature } from '../src/jwt.js';
 import { vectors } from './contract.js';
+import { newKey } from './fake-issuer.js';
 
 type Vectors = { jwks: unknown; cases: { name: string; token: string; outcome: string; claims?: unknown }[] };
 
@@ -59,6 +60,17 @@ describe('readKeySet', () => {
       ]
     });
     expect([...(keys?.keys() ?? [])]).toEqual(['test-1']);
+  });
+
+  it('takes the first of two keys with one name', async () => {
+    const { n } = newKey('x').jwk as { n: string };
+    const [first, both] = await Promise.all([
+      readKeySet({ keys: [key] }),
+      readKeySet({ keys: [key, { ...key, n }] })
+    ]);
+    const token = cases[0]?.token ?? '';
+    expect(first?.size).toBe(1);
+    expect((await verifySignature(token, async (kid) => both?.get(kid))).outcome).toBe('ok');
   });
 
   it.each([null, [], {}, { keys: {} }, { keys: [] }, 'text'])('finds nothing usable in %j', async (value) => {

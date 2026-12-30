@@ -24,7 +24,6 @@ const OAUTH_ERRORS = new Set([
   'temporarily_unavailable'
 ]);
 
-/** Throws for every status other than 200. */
 export function requireSuccess({ status, body }: Answer): void {
   if (status === 200) return;
   if (status === 429 || status >= 500) {

@@ -113,6 +113,14 @@ describe('PendingSignIns', () => {
     expect(await pending.find(browser.header, state)).toBeUndefined();
   });
 
+  it('compares the whole state, not only the name of the cookie', async () => {
+    await start('one');
+    const [name = ''] = [...browser.jar.keys()];
+    const value = { attempt: attemptOf('other').toStored(), returnTo: '/', createdAt: Date.now() };
+    browser.jar.set(name, await new Sealer(SECRET).seal(name, value));
+    expect(await isWaiting('one')).toBe(false);
+  });
+
   it('forgets all at the sign-out, and leaves other cookies alone', async () => {
     browser.jar.set('theme', 'dark');
     await start('one');

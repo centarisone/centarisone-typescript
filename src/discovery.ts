@@ -9,7 +9,6 @@ export type Discovery = {
   endSessionEndpoint: string | undefined;
 };
 
-/** `undefined` when a field is missing, or an endpoint is not on the origin of the issuer. */
 export function parseDiscovery(document: unknown): Discovery | undefined {
   if (!isObject(document)) return undefined;
   const origin = parseUrl(document['issuer'])?.origin;

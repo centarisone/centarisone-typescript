@@ -21,10 +21,7 @@ export function newKey(kid: string): Key {
 
 const mainKey = newKey('key-1');
 
-/**
- * An issuer that behaves as CentarisOne does: a code and a refresh token work once, PKCE and HTTP Basic are
- * checked, and tokens are signed with its own key.
- */
+/** As CentarisOne: a code and a refresh token work once, and PKCE and HTTP Basic are checked. */
 export class FakeIssuer {
   readonly requests: Sent[] = [];
   /** An answer in place of the real one, by path. An error is thrown. */

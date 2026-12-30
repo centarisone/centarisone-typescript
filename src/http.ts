@@ -8,9 +8,9 @@ import { afterSeconds, within } from './shared-call.js';
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export type HttpOptions = {
-  fetch?: Fetch;
+  fetch?: Fetch | undefined;
   /** The limit for one request with its answer. The default is 10 seconds. */
-  timeoutSeconds?: number;
+  timeoutSeconds?: number | undefined;
 };
 
 export type Answer = { status: number; body: string };
@@ -65,7 +65,13 @@ export class Http {
     const controller = new AbortController();
     const headers = { accept: 'application/json', 'user-agent': 'centarisone-typescript', ...init.headers };
     const request = async () => {
-      const options = { ...init, headers, redirect: 'manual', signal: controller.signal } as const;
+      const options = {
+        ...init,
+        headers,
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: controller.signal
+      } as const;
       const response = await this.#fetch(url, options);
       return { status: response.status, body: await readBody(response) };
     };

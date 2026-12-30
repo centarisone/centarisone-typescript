@@ -5,7 +5,6 @@ CONTRACT_DIR := contract
 CHECKSUMS := $(CONTRACT_DIR)/SHA256SUMS
 HUB_COMMIT_FILE := $(CONTRACT_DIR)/HUB_COMMIT
 
-# A checkout of the hub, and optionally a commit in it.
 # Without HUB_REF the working tree of the checkout is copied as is.
 HUB ?= ../openapi
 HUB_REF ?=

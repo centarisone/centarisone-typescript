@@ -11,7 +11,13 @@ afterAll(() => rmSync(folder, { recursive: true }));
 it('has examples that compile', () => {
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
   const examples = [...readme.matchAll(/```ts\n\/\/ (\S+)\n(.*?)```/gs)];
-  expect(examples.map(([, name]) => name)).toEqual(['auth.ts', 'sign-in.ts', 'sign-out.ts', 'api.ts']);
+  expect(examples.map(([, name]) => name)).toEqual([
+    'auth.ts',
+    'sign-in.ts',
+    'session.ts',
+    'sign-out.ts',
+    'api.ts'
+  ]);
   for (const [, name = '', code = ''] of examples) writeFileSync(join(folder, name), code);
   const compilerOptions = {
     noEmit: true,
@@ -25,6 +31,8 @@ it('has examples that compile', () => {
     files: examples.map(([, name]) => `./${name}`)
   };
   writeFileSync(join(folder, 'tsconfig.json'), JSON.stringify(config));
-  const { stdout } = spawnSync(join(root, 'node_modules/.bin/tsc'), ['-p', folder], { encoding: 'utf8' });
-  expect(stdout).toBe('');
+  const { status, stdout } = spawnSync(join(root, 'node_modules/.bin/tsc'), ['-p', folder], {
+    encoding: 'utf8'
+  });
+  expect({ status, stdout }).toEqual({ status: 0, stdout: '' });
 }, 30_000);

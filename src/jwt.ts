@@ -12,10 +12,7 @@ function readObject(segment: string): JsonObject | undefined {
   return isObject(value) ? value : undefined;
 }
 
-/**
- * Checks the signature and nothing else: `typ`, `iss`, `exp` and the other claims are up to the caller.
- * `findKey` is asked only for a token that a key could make valid.
- */
+/** Only the signature: `typ`, `iss`, `exp` and the other claims are up to the caller. */
 export async function verifySignature(
   token: string,
   findKey: (kid: string) => Promise<CryptoKey | undefined>
