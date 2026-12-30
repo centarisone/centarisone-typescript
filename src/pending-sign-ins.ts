@@ -2,10 +2,12 @@ import { InvalidArgumentError } from './errors.js';
 import { LoginAttempt } from './login-attempt.js';
 import { safeReturnTo } from './return-to.js';
 import type { Sealer } from './sealer.js';
-import { isObject, isSameSecret, parseUrl, sha256 } from './text.js';
+import { isHttpsOrLocal, isObject, isSameSecret, parseUrl, sha256 } from './text.js';
 
 const MAX_AGE_SECONDS = 600;
 const MAX_WAITING = 5;
+/** Of the hash of `state`, after the prefix. */
+const NAME_LENGTH = 10;
 /** Of all of them, so that they fit in a header of 8 KB next to the session of the application. */
 const MAX_TOTAL_LENGTH = 3600;
 
@@ -13,6 +15,9 @@ export type PendingSignIn = { attempt: LoginAttempt; returnTo: string };
 
 type Waiting = PendingSignIn & { createdAt: number };
 type CookieHeader = string | null | undefined;
+
+// Not `trim`: it also takes Unicode spaces, and with one in front another host may set a `__Host-` name.
+const PAIR = /^[ \t]*([\w-]+)=([\w-]*)[ \t]*$/;
 
 /**
  * Keeps each sign-in that waits for its callback in a sealed cookie of its own, so that two tabs do not
@@ -30,7 +35,9 @@ export class PendingSignIns {
   /** `origin`: the address of your application, such as `https://app.example.com`. */
   constructor({ sealer, origin }: { sealer: Sealer; origin: string }) {
     const url = parseUrl(origin);
-    if (url === undefined) throw new InvalidArgumentError('origin is not an http or https address');
+    if (url === undefined || !isHttpsOrLocal(url)) {
+      throw new InvalidArgumentError('origin is not https, or http on this machine');
+    }
     const isHttps = url.protocol === 'https:';
     this.#sealer = sealer;
     this.#origin = url.origin;
@@ -107,15 +114,16 @@ export class PendingSignIns {
   }
 
   async #nameOf(state: string): Promise<string> {
-    return `${this.#prefix}${(await sha256(state)).slice(0, 10)}`;
+    return `${this.#prefix}${(await sha256(state)).slice(0, NAME_LENGTH)}`;
   }
 
   #read(cookieHeader: CookieHeader): Map<string, string> {
-    const pairs = (cookieHeader ?? '').split(';').map((pair): [string, string] => {
-      const [name = '', ...value] = pair.split('=');
-      return [name.trim(), value.join('=').trim()];
+    const pairs = (cookieHeader ?? '').split(';').flatMap((pair): [string, string][] => {
+      const [, name = '', value = ''] = PAIR.exec(pair) ?? [];
+      const isOurs = name.startsWith(this.#prefix) && name.length === this.#prefix.length + NAME_LENGTH;
+      return isOurs ? [[name, value]] : [];
     });
-    return new Map(pairs.filter(([name]) => name.startsWith(this.#prefix)));
+    return new Map(pairs);
   }
 
   #setCookie(name: string, value: string, maxAge: number): string {

@@ -121,6 +121,21 @@ describe('PendingSignIns', () => {
     expect(await isWaiting('one')).toBe(false);
   });
 
+  it.each(['\u2000', '\u00a0', '\u3000', '\ufeff', '\v', '\f', 'x', '\u2000 '])(
+    'passes over a name with %j before it, which another host of the domain can set',
+    async (before) => {
+      await start('one');
+      const planted = `${before}${browser.header}`;
+      expect(await pending.find(planted, 'one')).toBeUndefined();
+      expect(pending.removeAll(planted)).toEqual([]);
+      expect(await pending.find(`theme=dark; \t${browser.header}`, 'one')).toBeDefined();
+    }
+  );
+
+  it.each(['', ' b', '=', 'é'])('writes back no name that it did not make: %j', (after) => {
+    expect(pending.removeAll(`__Host-centarisone_sign_in_a${after}=x`)).toEqual([]);
+  });
+
   it('forgets all at the sign-out, and leaves other cookies alone', async () => {
     browser.jar.set('theme', 'dark');
     await start('one');
@@ -134,10 +149,8 @@ describe('PendingSignIns', () => {
     expect((await pending.find(browser.header, 'one'))?.returnTo).toBe('/');
   });
 
-  it('needs an origin', () => {
-    expect(() => new PendingSignIns({ sealer: new Sealer(SECRET), origin: 'app' })).toThrow(
-      InvalidArgumentError
-    );
+  it.each(['app', 'http://app.example.com'])('refuses the origin %j', (origin) => {
+    expect(() => new PendingSignIns({ sealer: new Sealer(SECRET), origin })).toThrow(InvalidArgumentError);
   });
 });
 

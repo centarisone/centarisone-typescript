@@ -51,6 +51,9 @@ describe('in the runtime of Cloudflare Workers', () => {
   });
 
   const get = (path: string, headers: Record<string, string> = {}) => fetch(new URL(path, base), { headers });
+  /** `fetch` sends no character over 255 in a header. */
+  const fromAnotherHost = (path: string, cookie: string) =>
+    get(path, { cookie: Buffer.from(cookie).toString('latin1') }).then((response) => response.text());
   const check = async (token: string) => {
     const response = await get('/api', { authorization: `Bearer ${token}` });
     return response.ok ? ((await response.json()) as { sub: string }).sub : response.text();
@@ -118,6 +121,8 @@ describe('in the runtime of Cloudflare Workers', () => {
     const start = (await (await get('/start')).json()) as { authorizeUrl: string; cookie: string };
     const callback = new URLSearchParams(issuer.authorize(start.authorizeUrl));
     const cookie = start.cookie.split(';')[0] ?? '';
+    const planted = await fromAnotherHost(`/callback?${callback}`, `\u2000${cookie}`);
+    expect(planted).toBe('no sign-in');
     const response = await get(`/callback?${callback}`, { cookie });
     expect(await response.json()).toEqual({
       sub: PERSON,

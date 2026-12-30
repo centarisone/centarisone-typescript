@@ -42,7 +42,7 @@ The examples use `Request` and `Response`, which SvelteKit, Hono, Next.js and Wo
 // auth.ts
 import { PendingSignIns, Sealer, WebClient } from 'centarisone';
 
-export type Session = { sub: string; accessToken: string; refreshToken: string; expiresAt: number };
+export type Session = { sub: string; accessToken: string; refreshToken: string; expiresAt: number; startedAt: number };
 
 function setting(name: string): string {
   const value = process.env[name];
@@ -64,6 +64,7 @@ export const pending = new PendingSignIns({ sealer: new Sealer(setting('COOKIE_S
 
 // Replace this with a store that all your servers share, such as a database. Encrypt what you store.
 export const sessions = new Map<string, Session>();
+export const SESSION_SECONDS = 30 * 24 * 3600;
 export const sessionCookie = (id: string, seconds: number) =>
   `__Host-session=${id}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
 
@@ -79,7 +80,7 @@ export function redirect(location: string, cookies: string[] = []): Response {
 ```ts
 // sign-in.ts
 import { CentarisoneError } from 'centarisone';
-import { client, pending, redirect, sessionCookie, sessions } from './auth.js';
+import { client, pending, redirect, SESSION_SECONDS, sessionCookie, sessions } from './auth.js';
 
 // GET /auth/start?return_to=/orders
 export async function start(request: Request): Promise<Response> {
@@ -108,9 +109,10 @@ export async function callback(request: Request): Promise<Response> {
     const tokens = await client.exchangeCode(waiting.attempt, answer);
     const { accessToken, refreshToken = '', expiresIn = 0 } = tokens;
     const id = crypto.randomUUID();
-    const expiresAt = Date.now() + expiresIn * 1000;
-    sessions.set(id, { sub: tokens.idClaims.sub, accessToken, refreshToken, expiresAt });
-    return redirect(waiting.returnTo, [done, sessionCookie(id, 30 * 24 * 3600)]);
+    const startedAt = Date.now();
+    const expiresAt = startedAt + expiresIn * 1000;
+    sessions.set(id, { sub: tokens.idClaims.sub, accessToken, refreshToken, expiresAt, startedAt });
+    return redirect(waiting.returnTo, [done, sessionCookie(id, SESSION_SECONDS)]);
   } catch (error) {
     if (error instanceof CentarisoneError) return redirect('/sign-in?error=failed', [done]);
     throw error;
@@ -123,7 +125,7 @@ export async function callback(request: Request): Promise<Response> {
 ```ts
 // session.ts
 import { InvalidClientError, UnavailableError } from 'centarisone';
-import { client, sessions, type Session } from './auth.js';
+import { client, SESSION_SECONDS, sessions, type Session } from './auth.js';
 
 const renewals = new Map<string, Promise<Session | undefined>>();
 const isLive = ({ expiresAt }: Session) => expiresAt > Date.now() + 30_000;
@@ -131,6 +133,10 @@ const isLive = ({ expiresAt }: Session) => expiresAt > Date.now() + 30_000;
 // `undefined`: the person signs in again. An error: log it, answer 503 and keep the session.
 export async function liveSession(id: string): Promise<Session | undefined> {
   const session = sessions.get(id);
+  if (session !== undefined && Date.now() > session.startedAt + SESSION_SECONDS * 1000) {
+    sessions.delete(id);
+    return undefined;
+  }
   if (session === undefined || isLive(session)) return session;
   const renewal = renewals.get(id) ?? renew(id).finally(() => renewals.delete(id));
   renewals.set(id, renewal);
@@ -172,6 +178,7 @@ async function renew(id: string): Promise<Session | undefined> {
 // sign-out.ts
 import { client, origin, pending, redirect, sessionCookie, sessions } from './auth.js';
 
+// POST only, with the CSRF check of your framework: a link may not sign a person out.
 export async function signOut(request: Request, sessionId: string): Promise<Response> {
   if (!(await client.isAvailable())) {
     return new Response('CentarisOne does not answer. You are still signed in.', { status: 503 });
@@ -189,7 +196,7 @@ export async function signOut(request: Request, sessionId: string): Promise<Resp
 }
 ```
 
-`isAvailable` says that CentarisOne answers. It does not say that CentarisOne ended the session. `revoke` can hold this answer for `timeoutSeconds`; on Workers, give it to `waitUntil` in place of `await`.
+`isAvailable` says that CentarisOne answers. It does not say that CentarisOne ended the session. `revoke` can hold this answer for `timeoutSeconds`; on Workers, give it to `waitUntil` in place of `await`. If people share a computer, decide if a sign-out must also work while CentarisOne is down: it then ends your session, and the next sign-in can go through without a question.
 
 ### Call an API from a service
 
@@ -246,11 +253,13 @@ export async function updateStock(request: Request): Promise<Response> {
 
 - Send the cookies of `pending` to the browser that started the sign-in. Without them, a link can sign a person in to the account of somebody else.
 - Before you act on a callback with `error`, call `checkCallback`. If it throws, ignore the callback and keep the attempt.
+- At a new sign-in, end the session that this browser already has: delete it, and `revoke` its refresh token.
 - Never send a token to the browser in the data of a page.
 - Take the tokens out of an answer by name. `{ ...tokens }` and `JSON.stringify(tokens)` leave them out, so that no log shows them.
 - Before you do anything else with the answer of `refresh`, store the new refresh token. The old one is used up.
 - Let one `refresh` run at a time for each sign-in. A refresh token that is used twice ends the whole sign-in.
 - If an `UnavailableError` has `requestSent: true`, do not send the code or refresh token again. The person signs in again.
+- A `Verifier` also accepts the token of a service account of your project. If only people may call your API, refuse a token whose `sub` is equal to its `client_id`.
 - `roles` and `permissions` of a token do not show conditions and policies. If your project uses them, call `checkPermission`.
 
 Limit: a cookie cannot be used up in one step. If one callback arrives twice at the same moment, both can send the code, and CentarisOne ends that sign-in. The person signs in again. To prevent this, keep `attempt.toStored()` in a store of your own that reads and deletes in one step.
