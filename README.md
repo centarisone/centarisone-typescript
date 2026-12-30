@@ -187,6 +187,29 @@ export async function signOut(request: Request, sessionId: string): Promise<Resp
 
 `isAvailable` says that CentarisOne answers. It does not say that CentarisOne ended the session.
 
+### Call an API from a service
+
+A job or an API that signs nobody in uses the service account of its own application. It needs no callback address.
+
+```ts
+// service.ts
+import { ServiceClient } from 'centarisone';
+
+const service = new ServiceClient({
+  issuer: 'https://auth.example.com',
+  clientId: process.env['CENTARISONE_CLIENT_ID'] ?? '',
+  clientSecret: process.env['CENTARISONE_CLIENT_SECRET'] ?? '',
+  projectNumber: '1234567890123456'
+});
+
+export async function readOrders(): Promise<Response> {
+  const { accessToken } = await service.clientCredentials();
+  return fetch('https://api.example.com/orders', { headers: { authorization: `Bearer ${accessToken}` } });
+}
+```
+
+The SDK keeps no token, and there is no refresh token. If you keep one, ask again before `expiresIn` seconds are over. A `WebClient` has `clientCredentials` too.
+
 ### Protect an API
 
 ```ts

@@ -1,6 +1,6 @@
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { PendingSignIns, Sealer, WebClient } from '../src/index.js';
+import { PendingSignIns, Sealer, ServiceClient, WebClient } from '../src/index.js';
 import { CLIENT_ID, CLIENT_SECRET, FakeIssuer, PROJECT } from './fake-issuer.js';
 
 const MARK = 'marked-secret-0123456789abcdef-0123456789';
@@ -24,7 +24,15 @@ describe('no secret shows', () => {
   it('in a client, a sealer or the cookies', () => {
     const sealer = new Sealer(MARK);
     const pending = new PendingSignIns({ sealer, origin: 'https://app.example.com' });
-    expect([client, sealer, pending].map(shown).join('')).not.toContain(MARK);
+    const { url, fetch } = issuer;
+    const service = new ServiceClient({
+      issuer: url,
+      clientId: CLIENT_ID,
+      clientSecret: MARK,
+      projectNumber: PROJECT,
+      fetch
+    });
+    expect([client, service, sealer, pending].map(shown).join('')).not.toContain(MARK);
   });
 
   it('in an attempt', async () => {

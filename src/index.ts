@@ -10,6 +10,8 @@ export { checkPermission } from './permission.js';
 export type { Decision, PermissionQuestion, Resource } from './permission.js';
 export { safeReturnTo } from './return-to.js';
 export { Sealer } from './sealer.js';
+export { ServiceClient } from './service-client.js';
+export type { ServiceClientOptions, ServiceToken } from './token-endpoint.js';
 export { Verifier } from './verifier.js';
 export type { VerifierOptions } from './verifier.js';
 export { WebClient } from './web-client.js';
@@ -18,7 +20,6 @@ export type {
   Login,
   LoginOptions,
   RefreshedTokens,
-  ServiceToken,
   SignOutOptions,
   WebClientOptions,
   WebTokens

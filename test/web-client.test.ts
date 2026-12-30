@@ -9,10 +9,12 @@ import {
   IssuerMismatchError,
   LoginAttempt,
   MissingEndpointError,
+  ServiceClient,
   StateMismatchError,
   UnavailableError,
   UnexpectedAnswerError,
   WebClient,
+  type ServiceClientOptions,
   type WebClientOptions
 } from '../src/index.js';
 import { sha256 } from '../src/text.js';
@@ -41,6 +43,17 @@ function newClient(changes: Partial<WebClientOptions> = {}): WebClient {
     clientId: CLIENT_ID,
     clientSecret: CLIENT_SECRET,
     redirectUri: 'https://app.example.com/callback',
+    projectNumber: PROJECT,
+    fetch: issuer.fetch,
+    ...changes
+  });
+}
+
+function newService(changes: Partial<ServiceClientOptions> = {}): ServiceClient {
+  return new ServiceClient({
+    issuer: issuer.url,
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
     projectNumber: PROJECT,
     fetch: issuer.fetch,
     ...changes
@@ -409,6 +422,18 @@ describe('when CentarisOne does not answer', () => {
     }
   });
 
+  it('no answer comes from a cache of fetch', async () => {
+    const caches: unknown[] = [];
+    client = newClient({
+      fetch: (url, init) => {
+        caches.push(init.cache);
+        return issuer.fetch(url, init);
+      }
+    });
+    await signIn();
+    expect(caches).toEqual(['no-store', 'no-store', 'no-store']);
+  });
+
   it('isAvailable asks every time', async () => {
     expect(await client.isAvailable()).toBe(true);
     issuer.answers.set(DISCOVERY, { status: 503, body: '' });
@@ -447,6 +472,26 @@ describe('after the sign-in', () => {
     issuer.accessTokenChanges = {};
     vi.spyOn(issuer, 'accessToken').mockReturnValueOnce(issuer.accessToken({ sub: PERSON }));
     await expect(client.clientCredentials()).rejects.toMatchObject({ reason: 'wrong_subject' });
+  });
+
+  it('gets a token for a service that has no redirect address', async () => {
+    const service = newService();
+    expect(issuer.requests).toEqual([]);
+    const { accessToken, accessClaims } = await service.clientCredentials();
+    expect(accessToken).toMatch(/^ey/);
+    expect(accessClaims).toMatchObject({ sub: CLIENT_ID, client_id: CLIENT_ID, aud: PROJECT });
+    expect(issuer.tokenRequests.map(({ form }) => form)).toEqual([{ grant_type: 'client_credentials' }]);
+    vi.spyOn(issuer, 'accessToken').mockReturnValueOnce(issuer.accessToken({ sub: PERSON }));
+    await expect(service.clientCredentials()).rejects.toMatchObject({ reason: 'wrong_subject' });
+  });
+
+  it.each([
+    { issuer: 'http://auth.example.com' },
+    { clientId: '' },
+    { clientSecret: '' },
+    { projectNumber: '123' }
+  ])('refuses a service with %j', (wrong) => {
+    expect(() => newService(wrong)).toThrow(InvalidArgumentError);
   });
 
   it('revokes', async () => {

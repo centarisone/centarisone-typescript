@@ -1,6 +1,5 @@
-import { checkAccessToken, type AccessClaims } from './access-token.js';
+import type { AccessClaims } from './access-token.js';
 import {
-  AccessTokenRefusedError,
   AttemptMismatchError,
   InvalidArgumentError,
   IssuerMismatchError,
@@ -8,25 +7,19 @@ import {
   StateMismatchError,
   UnexpectedAnswerError
 } from './errors.js';
-import { Http, type HttpOptions } from './http.js';
 import { checkIdToken, type IdClaims } from './id-token.js';
-import { isSameIssuer, Issuer } from './issuer.js';
+import { isSameIssuer, type Issuer } from './issuer.js';
 import { LoginAttempt } from './login-attempt.js';
 import { isHttpsOrLocal, isSameSecret, isUsable, parseUrl, sha256, withHidden, withQuery } from './text.js';
-import { readTokenAnswer, requireSuccess, type TokenAnswer } from './token-answer.js';
+import { requireSuccess } from './token-answer.js';
+import { TokenEndpoint, type ServiceClientOptions, type ServiceToken } from './token-endpoint.js';
 import { isNumber16 } from './verifier.js';
 
 const DEFAULT_SCOPES = ['openid', 'email', 'profile', 'offline_access'];
 
-export type WebClientOptions = HttpOptions & {
-  /** The address of CentarisOne, such as `https://auth.example.com`. */
-  issuer: string;
-  clientId: string;
-  clientSecret: string;
+export type WebClientOptions = ServiceClientOptions & {
   /** Where the browser comes back: `https`, or `http` on this machine. */
   redirectUri: string;
-  /** The 16 digits of your project. */
-  projectNumber: string;
 };
 
 export type LoginOptions = {
@@ -69,9 +62,6 @@ export type RefreshedTokens = Pick<WebTokens, 'accessToken' | 'expiresIn' | 'acc
   refreshToken: string;
 };
 
-/** The token of the application's own service account. */
-export type ServiceToken = Pick<WebTokens, 'accessToken' | 'expiresIn' | 'accessClaims'>;
-
 export type SignOutOptions = {
   idToken?: string | undefined;
   /** An address that is registered for the application. */
@@ -85,28 +75,20 @@ export type SignOutOptions = {
  */
 export class WebClient {
   readonly #clientId: string;
-  readonly #authorization: string;
   readonly #redirectUri: string;
-  readonly #projectNumber: string;
-  readonly #http: Http;
   readonly #issuer: Issuer;
+  readonly #endpoint: TokenEndpoint;
 
   /** Sends no request. */
-  constructor(options: WebClientOptions) {
-    const { issuer, clientId, clientSecret, redirectUri, projectNumber, ...http } = options;
-    if (!isUsable(clientId)) throw new InvalidArgumentError('clientId is empty');
-    if (!isUsable(clientSecret)) throw new InvalidArgumentError('clientSecret is empty');
-    if (!isNumber16(projectNumber)) throw new InvalidArgumentError('projectNumber is not 16 digits');
+  constructor({ redirectUri, ...options }: WebClientOptions) {
     const address = parseUrl(redirectUri);
     if (address === undefined || !isHttpsOrLocal(address)) {
       throw new InvalidArgumentError('redirectUri is not https, or http on this machine');
     }
-    this.#clientId = clientId;
-    this.#authorization = basicAuthorization(clientId, clientSecret);
+    this.#endpoint = new TokenEndpoint(options);
+    this.#clientId = options.clientId;
+    this.#issuer = this.#endpoint.issuer;
     this.#redirectUri = redirectUri;
-    this.#projectNumber = projectNumber;
-    this.#http = new Http(http);
-    this.#issuer = new Issuer(issuer, this.#http);
   }
 
   async beginLogin(options: LoginOptions = {}): Promise<Login> {
@@ -165,12 +147,12 @@ export class WebClient {
 
     const { nonce, redirect_uri, code_verifier } = attempt.toStored();
     const form = { grant_type: 'authorization_code', code, redirect_uri, code_verifier };
-    const { accessToken, idToken, refreshToken, expiresIn } = await this.#askForTokens(form);
+    const { accessToken, idToken, refreshToken, expiresIn } = await this.#endpoint.ask(form);
     if (idToken === undefined) throw new UnexpectedAnswerError('no ID token', 200);
     const outcome = await this.#issuer.verifyIssued(idToken);
     const expected = { issuer: this.#issuer.iss, clientId: this.#clientId, nonce, now: Date.now() / 1000 };
     const idClaims = checkIdToken(outcome, expected);
-    const accessClaims = await this.#checkAccessToken(accessToken, idClaims.sub);
+    const accessClaims = await this.#endpoint.checkAccessToken(accessToken, idClaims.sub);
     return withHidden({ expiresIn, accessClaims, idClaims }, { accessToken, idToken, refreshToken });
   }
 
@@ -180,19 +162,17 @@ export class WebClient {
    */
   async refresh(refreshToken: string): Promise<RefreshedTokens> {
     requireToken(refreshToken);
-    const answer = await this.#askForTokens({ grant_type: 'refresh_token', refresh_token: refreshToken });
+    const answer = await this.#endpoint.ask({ grant_type: 'refresh_token', refresh_token: refreshToken });
     const { accessToken, refreshToken: newToken, expiresIn } = answer;
     if (newToken === undefined) throw new UnexpectedAnswerError('no refresh token', 200);
     if (isSameSecret(newToken, refreshToken)) throw new UnexpectedAnswerError('the old refresh token', 200);
-    const accessClaims = await this.#checkAccessToken(accessToken);
+    const accessClaims = await this.#endpoint.checkAccessToken(accessToken);
     return withHidden({ expiresIn, accessClaims }, { accessToken, refreshToken: newToken });
   }
 
   /** A token for the application itself, without a person. */
-  async clientCredentials(): Promise<ServiceToken> {
-    const { accessToken, expiresIn } = await this.#askForTokens({ grant_type: 'client_credentials' });
-    const accessClaims = await this.#checkAccessToken(accessToken, this.#clientId);
-    return withHidden({ expiresIn, accessClaims }, { accessToken });
+  clientCredentials(): Promise<ServiceToken> {
+    return this.#endpoint.clientCredentials();
   }
 
   /** Ends the refresh token, and with it the sign-in. */
@@ -201,7 +181,7 @@ export class WebClient {
     const { revocationEndpoint } = await this.#issuer.discovery();
     if (revocationEndpoint === undefined) throw new MissingEndpointError('revocation_endpoint');
     const form = { token: refreshToken, token_type_hint: 'refresh_token' };
-    requireSuccess(await this.#http.postForm(revocationEndpoint, this.#authorization, form));
+    requireSuccess(await this.#endpoint.post(revocationEndpoint, form));
   }
 
   /** Send the browser there to end the session at CentarisOne. It holds the ID token, so do not log it. */
@@ -223,29 +203,8 @@ export class WebClient {
   isAvailable(): Promise<boolean> {
     return this.#issuer.isAvailable();
   }
-
-  async #askForTokens(form: Record<string, string>): Promise<TokenAnswer> {
-    const { tokenEndpoint } = await this.#issuer.prepare();
-    return readTokenAnswer(await this.#http.postForm(tokenEndpoint, this.#authorization, form));
-  }
-
-  async #checkAccessToken(token: string, subject?: string): Promise<AccessClaims> {
-    const outcome = await this.#issuer.verifyIssued(token);
-    const expected = { issuer: this.#issuer.iss, audience: this.#projectNumber, now: Date.now() / 1000 };
-    const claims = checkAccessToken(outcome, expected);
-    if (claims.client_id !== this.#clientId) throw new AccessTokenRefusedError('wrong_client');
-    if (subject !== undefined && claims.sub !== subject) throw new AccessTokenRefusedError('wrong_subject');
-    return claims;
-  }
 }
 
 function requireToken(refreshToken: string): void {
   if (!isUsable(refreshToken)) throw new InvalidArgumentError('refreshToken is empty');
-}
-
-const formEncode = (text: string) => new URLSearchParams([['', text]]).toString().slice(1);
-
-/** RFC 6749 2.3.1: each part is form-encoded before the two are joined. */
-function basicAuthorization(clientId: string, clientSecret: string): string {
-  return `Basic ${btoa(`${formEncode(clientId)}:${formEncode(clientSecret)}`)}`;
 }

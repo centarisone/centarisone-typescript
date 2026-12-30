@@ -16,6 +16,7 @@ it('has examples that compile', () => {
     'sign-in.ts',
     'session.ts',
     'sign-out.ts',
+    'service.ts',
     'api.ts'
   ]);
   for (const [, name = '', code = ''] of examples) writeFileSync(join(folder, name), code);
