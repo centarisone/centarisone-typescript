@@ -6,5 +6,5 @@ description = "Test tokens of the shared contract, signed with keys that nothing
 paths = [
   '''^contract/auth/core/testcases/jwt-verify\.json$''',
   '''^contract/auth/verify/testcases/access-token\.json$''',
-  '''^contract/auth/verify/testcases/id-token\.json$''',
+  '''^contract/auth/verify/testcases/id-token\.json$'''
 ]
