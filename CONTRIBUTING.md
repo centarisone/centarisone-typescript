@@ -9,7 +9,7 @@ Code goes in `src/`, and its tests go in `test/`. See the README for the project
 Rules for every protected branch:
 
 - No direct push and no force push. Every change is a pull request.
-- Merge only when the jobs of `ci` are green on the latest commit and Nanda has approved.
+- Merge only when the jobs of `ci` and `code-scan` are green on the latest commit and Nanda has approved.
 - Do not skip hooks, and do not disable, delete or weaken a test or check to get a green run.
 - In the summary, name each change to a workflow, a dependency or a file in `contract/`.
 
@@ -66,4 +66,4 @@ The contract belongs to the `openapi` repository, and all SDKs share it.
 
 1. Merge the release-please pull request after its checks pass.
 2. Approve the `release` environment when the tag workflow asks for approval.
-3. If the cause is temporary, run the failed jobs again. If the code or workflow is wrong, merge a fix and release the next version. A version already uploaded to the registry can never be uploaded again.
+3. If the cause is temporary, run the failed jobs again. If the code or workflow is wrong, merge a pull request with a title that starts with `fix:`, because other types open no release pull request. Then release the next version and delete the GitHub release of the failed one. A version already uploaded to the registry can never be uploaded again.

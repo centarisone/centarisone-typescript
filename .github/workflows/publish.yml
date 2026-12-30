@@ -24,14 +24,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: pnpm
+          package-manager-cache: false
       - name: Verify tag and source branch
         env:
           TAG: ${{ github.ref_name }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::The tag $TAG is not of the form v<version>."
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag $TAG is not of the form v<major>.<minor>.<patch>."
             exit 1
           fi
           if [ "$TAG" != "v$VERSION" ]; then
