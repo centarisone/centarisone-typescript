@@ -1,0 +1,53 @@
+import { PendingSignIns, Sealer, Verifier, WebClient } from '../../src/index.js';
+
+type Env = { ISSUER: string; CLIENT_ID: string; CLIENT_SECRET: string; PROJECT: string };
+
+const REDIRECT_URI = 'https://app.example.com/callback';
+
+/** Made once and shared by all requests, as an application does. */
+let shared: ReturnType<typeof newShared> | undefined;
+
+function newShared({ ISSUER: issuer, CLIENT_ID, CLIENT_SECRET, PROJECT: projectNumber }: Env) {
+  const client = {
+    issuer,
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    projectNumber,
+    timeoutSeconds: 2
+  };
+  const sealer = new Sealer('a secret of the application, long enough');
+  return {
+    web: new WebClient({ ...client, redirectUri: REDIRECT_URI }),
+    verifier: new Verifier({ issuer, projectNumber, timeoutSeconds: 2 }),
+    pending: new PendingSignIns({ sealer, origin: 'https://app.example.com' })
+  };
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    shared ??= newShared(env);
+    const { web, verifier, pending } = shared;
+    const { pathname, searchParams } = new URL(request.url);
+    const cookies = request.headers.get('cookie');
+    try {
+      if (pathname === '/start') {
+        const { attempt, authorizeUrl } = await web.beginLogin();
+        const [cookie] = await pending.add(cookies, attempt, '/orders');
+        return Response.json({ authorizeUrl, cookie });
+      }
+      if (pathname === '/callback') {
+        const state = searchParams.get('state');
+        const waiting = await pending.find(cookies, state);
+        if (waiting === undefined) return new Response('no sign-in', { status: 400 });
+        const callback = { code: searchParams.get('code'), state, iss: searchParams.get('iss') };
+        const { idClaims, refreshToken } = await web.exchangeCode(waiting.attempt, callback);
+        return Response.json({ sub: idClaims.sub, returnTo: waiting.returnTo, refreshToken });
+      }
+      const token = request.headers.get('authorization')?.slice('Bearer '.length) ?? '';
+      const { sub } = await verifier.verifyAccessToken(token);
+      return Response.json({ sub });
+    } catch (error) {
+      return new Response(String(error), { status: 500 });
+    }
+  }
+};

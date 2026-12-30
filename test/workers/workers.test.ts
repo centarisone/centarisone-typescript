@@ -1,0 +1,82 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { unstable_startWorker } from 'wrangler';
+import { CLIENT_ID, CLIENT_SECRET, FakeIssuer, newKey, PERSON, PROJECT } from '../fake-issuer.js';
+
+const plain = (value: string) => ({ type: 'plain_text', value }) as const;
+
+describe('in the runtime of Cloudflare Workers', () => {
+  let server: Server;
+  let issuer: FakeIssuer;
+  let worker: Awaited<ReturnType<typeof unstable_startWorker>>;
+  let base: URL;
+
+  beforeAll(async () => {
+    server = createServer(async (request, response) => {
+      const body = await text(request);
+      const headers = new Headers(request.headers as Record<string, string>);
+      const answer = await issuer.fetch(`${issuer.url}${request.url}`, {
+        method: request.method ?? '',
+        headers,
+        body
+      });
+      // Slow enough for the other requests to arrive while this one runs.
+      setTimeout(async () => response.writeHead(answer.status).end(await answer.text()), 150);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    issuer = new FakeIssuer(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    worker = await unstable_startWorker({
+      name: 'centarisone-test',
+      entrypoint: join(import.meta.dirname, 'worker.ts'),
+      compatibilityDate: '2026-12-01',
+      bindings: {
+        ISSUER: plain(issuer.url),
+        CLIENT_ID: plain(CLIENT_ID),
+        CLIENT_SECRET: plain(CLIENT_SECRET),
+        PROJECT: plain(PROJECT)
+      },
+      dev: { logLevel: 'error', watch: false, server: { port: 0 }, inspector: false }
+    });
+    base = await worker.url;
+  }, 60_000);
+
+  afterAll(async () => {
+    await worker?.dispose();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  const get = (path: string, headers: Record<string, string> = {}) => fetch(new URL(path, base), { headers });
+  const check = async (token: string) => {
+    const response = await get('/api', { authorization: `Bearer ${token}` });
+    return response.ok ? ((await response.json()) as { sub: string }).sub : response.text();
+  };
+
+  it('checks tokens of requests that arrive together, with one fetch of the keys', async () => {
+    const tokens = Array.from({ length: 8 }, () => issuer.accessToken());
+    expect(await Promise.all(tokens.map(check))).toEqual(tokens.map(() => PERSON));
+    expect(issuer.sentTo('/oauth/v2/keys')).toHaveLength(1);
+  });
+
+  it('follows a new signing key for requests that arrive together', async () => {
+    issuer.key = newKey('key-2');
+    issuer.published = [...issuer.published, issuer.key.jwk];
+    const tokens = Array.from({ length: 8 }, () => issuer.accessToken());
+    expect(await Promise.all(tokens.map(check))).toEqual(tokens.map(() => PERSON));
+  });
+
+  it('signs a person in', async () => {
+    const start = (await (await get('/start')).json()) as { authorizeUrl: string; cookie: string };
+    const callback = new URLSearchParams(issuer.authorize(start.authorizeUrl));
+    const cookie = start.cookie.split(';')[0] ?? '';
+    const response = await get(`/callback?${callback}`, { cookie });
+    expect(await response.json()).toEqual({
+      sub: PERSON,
+      returnTo: '/orders',
+      refreshToken: expect.stringMatching(/^refresh-/) as string
+    });
+  });
+});

@@ -10,5 +10,18 @@
     "vitest/no-focused-tests": "error",
     "vitest/no-disabled-tests": "error"
   },
+  "overrides": [
+    {
+      "files": ["test/**"],
+      "rules": {
+        // The steps of a test come one after another.
+        "eslint/no-await-in-loop": "off",
+        // The cases of one vector file end in a result or in an error.
+        "vitest/no-conditional-expect": "off",
+        // The second argument is the message of Vitest.
+        "vitest/valid-expect": ["error", { "maxArgs": 2 }]
+      }
+    }
+  ],
   "ignorePatterns": ["dist", "contract"]
 }
