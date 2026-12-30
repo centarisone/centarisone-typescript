@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test tokens of the shared contract, signed with keys that nothing else uses"
+paths = [
+  '''^contract/auth/core/testcases/jwt-verify\.json$''',
+  '''^contract/auth/verify/testcases/access-token\.json$''',
+  '''^contract/auth/verify/testcases/id-token\.json$''',
+]
