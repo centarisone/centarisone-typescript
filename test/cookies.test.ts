@@ -56,7 +56,7 @@ describe('PendingSignIns', () => {
     const one = await pending.find(browser.header, 'one');
     expect(one?.attempt.toStored()).toEqual(attemptOf('one').toStored());
     expect(one?.returnTo).toBe('/orders?page=2');
-    browser.take([await pending.remove('one')]);
+    browser.take([await pending.remove(attemptOf('one'))]);
     expect([await isWaiting('one'), await isWaiting('two')]).toEqual([false, true]);
   });
 

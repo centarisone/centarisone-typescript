@@ -68,8 +68,8 @@ export class PendingSignIns {
   }
 
   /** For every answer to a callback that passed `checkCallback`. */
-  async remove(state: string): Promise<string> {
-    return this.#setCookie(await this.#nameOf(state), '', 0);
+  async remove(attempt: LoginAttempt): Promise<string> {
+    return this.#setCookie(await this.#nameOf(attempt.toStored().state), '', 0);
   }
 
   /** For the sign-out: no tab that still waits may sign the person in again. */
