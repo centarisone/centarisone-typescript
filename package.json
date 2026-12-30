@@ -1,0 +1,46 @@
+{
+  "name": "centarisone",
+  "version": "0.1.0",
+  "description": "CentarisOne SDK for JavaScript servers: sign-in, token checks and permission checks.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/centarisone/centarisone-typescript.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "format": "oxfmt",
+    "lint": "oxfmt --check && oxlint --report-unused-disable-directives --deny-warnings",
+    "test": "vitest run test --exclude 'test/workers/**'",
+    "test:workers": "vitest run test/workers",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit && tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@12.23.0+sha512.02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975"
+}

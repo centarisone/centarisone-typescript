@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "vitest"],
+  "categories": { "correctness": "error", "suspicious": "error", "perf": "error" },
+  "rules": {
+    "eslint/no-console": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/ban-ts-comment": "error",
+    "vitest/no-focused-tests": "error",
+    "vitest/no-disabled-tests": "error"
+  },
+  "overrides": [
+    {
+      "files": ["test/**"],
+      "rules": {
+        // The steps of a test come one after another.
+        "eslint/no-await-in-loop": "off",
+        // The cases of one vector file end in a result or in an error.
+        "vitest/no-conditional-expect": "off",
+        // The second argument is the message of Vitest.
+        "vitest/valid-expect": ["error", { "maxArgs": 2 }]
+      }
+    }
+  ],
+  "ignorePatterns": ["dist", "contract"]
+}

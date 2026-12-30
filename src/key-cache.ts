@@ -1,0 +1,125 @@
+import { UnavailableError } from './errors.js';
+import type { KeySet } from './key-set.js';
+import { afterSeconds, monotonicSeconds, SharedCall, type After, type Clock } from './shared-call.js';
+import { toBytes } from './text.js';
+
+const MAX_KID_BYTES = 256;
+const MAX_MISSING = 1000;
+const PAUSE_SECONDS = 10;
+const FAILURE_SECONDS = 1;
+const WAIT_WHILE_FRESH_SECONDS = 2;
+
+type Options = {
+  fetchKeys: () => Promise<KeySet>;
+  ttlSeconds: number;
+  fetchLimitSeconds: number;
+  clock?: Clock;
+  after?: After;
+};
+
+/** The keys of an issuer. The rules are in `contract/auth/core/jwks-cache.md`. */
+export class KeyCache {
+  readonly #fetchKeys: () => Promise<KeySet>;
+  readonly #ttlSeconds: number;
+  readonly #clock: Clock;
+  readonly #fetch: SharedCall<KeySet>;
+  #keys: KeySet = new Map();
+  #fetchedAt: number | undefined;
+  /** Confirmed missing from `#keys`, the oldest first. */
+  #missing = new Set<string>();
+  #unknownKidEndedAt: number | undefined;
+  #lastFailure: { at: number; error: UnavailableError } | undefined;
+
+  constructor({ fetchKeys, ttlSeconds, fetchLimitSeconds, clock, after }: Options) {
+    this.#fetchKeys = fetchKeys;
+    this.#ttlSeconds = ttlSeconds;
+    this.#clock = clock ?? monotonicSeconds;
+    this.#fetch = new SharedCall(fetchLimitSeconds, this.#clock, after ?? afterSeconds);
+  }
+
+  /** For a token that anybody can send. `undefined`: the issuer has no such key. */
+  async find(kid: string): Promise<CryptoKey | undefined> {
+    if (!isPossible(kid)) return undefined;
+    const isFresh = this.#isFresh();
+    if (isFresh) {
+      const key = this.#keys.get(kid);
+      if (key !== undefined || this.#missing.has(kid)) return key;
+    }
+    this.#throwRecentFailure();
+
+    const running = this.#fetch.running;
+    if (running === undefined && isFresh && this.#isPausing()) {
+      // After a failed fetch nobody knows whether the issuer has this key.
+      if (this.#lastFailure !== undefined) throw this.#lastFailure.error;
+      return undefined;
+    }
+    // On Workers a fetch ends with the request that started it, so that one waits to the end.
+    const isBrief = running !== undefined && isFresh;
+    const seconds = isBrief ? WAIT_WHILE_FRESH_SECONDS : this.#fetch.limitSeconds;
+    const keys = await this.#fetch.wait(running ?? this.#start(kid), seconds);
+    if (keys !== undefined) return keys.get(kid);
+    if (!isFresh) return this.find(kid);
+    // Counts as a failed fetch, so that requests which end early cannot cause one fetch each.
+    const error = new UnavailableError('the fetch of the keys was cut off', { requestSent: false });
+    this.#lastFailure = { at: this.#clock(), error };
+    this.#unknownKidEndedAt = this.#clock();
+    throw error;
+  }
+
+  /** Only for a token that just came from the token endpoint: it has no pause and no short wait. */
+  async findIssued(kid: string): Promise<CryptoKey | undefined> {
+    if (!isPossible(kid)) return undefined;
+    if (this.#isFresh() && this.#keys.has(kid)) return this.#keys.get(kid);
+    this.#throwRecentFailure();
+
+    const running = this.#fetch.running;
+    if (running !== undefined) {
+      const key = (await this.#fetch.wait(running))?.get(kid);
+      if (key !== undefined) return key;
+      // That fetch can be one that began before the token was signed.
+    }
+    const keys = await this.#fetch.wait(this.#fetch.running ?? this.#start());
+    return keys === undefined ? this.findIssued(kid) : keys.get(kid);
+  }
+
+  async warm(): Promise<void> {
+    if (this.#isFresh()) return;
+    this.#throwRecentFailure();
+    if ((await this.#fetch.wait(this.#fetch.running ?? this.#start())) === undefined) await this.warm();
+  }
+
+  #isFresh(): boolean {
+    return this.#fetchedAt !== undefined && this.#clock() < this.#fetchedAt + this.#ttlSeconds;
+  }
+
+  #isPausing(): boolean {
+    return this.#unknownKidEndedAt !== undefined && this.#clock() < this.#unknownKidEndedAt + PAUSE_SECONDS;
+  }
+
+  #throwRecentFailure(): void {
+    if (this.#lastFailure !== undefined && this.#clock() < this.#lastFailure.at + FAILURE_SECONDS) {
+      throw this.#lastFailure.error;
+    }
+  }
+
+  #start(kid?: string) {
+    const startedAt = this.#clock();
+    const isForUnknownKid = this.#isFresh();
+    return this.#fetch.start(this.#fetchKeys, (result) => {
+      if (isForUnknownKid) this.#unknownKidEndedAt = this.#clock();
+      if (result.status === 'rejected') {
+        this.#lastFailure = { at: this.#clock(), error: result.reason as UnavailableError };
+        return;
+      }
+      this.#lastFailure = undefined;
+      this.#keys = result.value;
+      this.#fetchedAt = startedAt;
+      const missing = kid === undefined ? [...this.#missing] : [...this.#missing, kid];
+      this.#missing = new Set(missing.filter((name) => !result.value.has(name)).slice(-MAX_MISSING));
+    });
+  }
+}
+
+function isPossible(kid: string): boolean {
+  return kid !== '' && toBytes(kid).length <= MAX_KID_BYTES;
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 110,
+  "singleQuote": true,
+  "trailingComma": "none",
+  "ignorePatterns": [".release-please-manifest.json", "**/*.md", "contract/**", "pnpm-lock.yaml"]
+}
