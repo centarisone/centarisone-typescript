@@ -81,6 +81,7 @@ export function redirect(location: string, cookies: string[] = []): Response {
 // sign-in.ts
 import { CentarisoneError } from 'centarisone';
 import { client, pending, redirect, SESSION_SECONDS, sessionCookie, sessions } from './auth.js';
+import { endSession } from './session.js';
 
 // GET /auth/start?return_to=/orders
 export async function start(request: Request): Promise<Response> {
@@ -108,6 +109,8 @@ export async function callback(request: Request): Promise<Response> {
   try {
     const tokens = await client.exchangeCode(waiting.attempt, answer);
     const { accessToken, refreshToken = '', expiresIn = 0 } = tokens;
+    const earlier = /(?:^|; )__Host-session=([\w-]+)/.exec(request.headers.get('cookie') ?? '');
+    if (earlier?.[1]) await endSession(earlier[1]);
     const id = crypto.randomUUID();
     const startedAt = Date.now();
     const expiresAt = startedAt + expiresIn * 1000;
@@ -134,13 +137,23 @@ const isLive = ({ expiresAt }: Session) => expiresAt > Date.now() + 30_000;
 export async function liveSession(id: string): Promise<Session | undefined> {
   const session = sessions.get(id);
   if (session !== undefined && Date.now() > session.startedAt + SESSION_SECONDS * 1000) {
-    sessions.delete(id);
+    await endSession(id);
     return undefined;
   }
   if (session === undefined || isLive(session)) return session;
   const renewal = renewals.get(id) ?? renew(id).finally(() => renewals.delete(id));
   renewals.set(id, renewal);
   return renewal;
+}
+
+export async function endSession(id: string): Promise<void> {
+  const session = sessions.get(id);
+  sessions.delete(id);
+  try {
+    if (session?.refreshToken) await client.revoke(session.refreshToken);
+  } catch (error) {
+    console.error('the refresh token is not revoked', error);
+  }
 }
 
 async function renew(id: string): Promise<Session | undefined> {
@@ -176,7 +189,8 @@ async function renew(id: string): Promise<Session | undefined> {
 
 ```ts
 // sign-out.ts
-import { client, origin, pending, redirect, sessionCookie, sessions } from './auth.js';
+import { client, origin, pending, redirect, sessionCookie } from './auth.js';
+import { endSession } from './session.js';
 
 // POST only, with the CSRF check of your framework: a link may not sign a person out.
 export async function signOut(request: Request, sessionId: string): Promise<Response> {
@@ -184,14 +198,8 @@ export async function signOut(request: Request, sessionId: string): Promise<Resp
     return new Response('CentarisOne does not answer. You are still signed in.', { status: 503 });
   }
   const url = await client.signOutUrl({ returnTo: `${origin}/bye` });
-  const session = sessions.get(sessionId);
-  sessions.delete(sessionId);
-  // The browser can fail to reach CentarisOne, so end the refresh token here too.
-  try {
-    if (session?.refreshToken) await client.revoke(session.refreshToken);
-  } catch (error) {
-    console.error('the refresh token is not revoked', error);
-  }
+  // The browser can fail to reach CentarisOne, so this ends the refresh token too.
+  await endSession(sessionId);
   return redirect(url, [sessionCookie('', 0), ...pending.removeAll(request.headers.get('cookie'))]);
 }
 ```
@@ -253,7 +261,6 @@ export async function updateStock(request: Request): Promise<Response> {
 
 - Send the cookies of `pending` to the browser that started the sign-in. Without them, a link can sign a person in to the account of somebody else.
 - Before you act on a callback with `error`, call `checkCallback`. If it throws, ignore the callback and keep the attempt.
-- At a new sign-in, end the session that this browser already has: delete it, and `revoke` its refresh token.
 - Never send a token to the browser in the data of a page.
 - Take the tokens out of an answer by name. `{ ...tokens }` and `JSON.stringify(tokens)` leave them out, so that no log shows them.
 - Before you do anything else with the answer of `refresh`, store the new refresh token. The old one is used up.
