@@ -2,6 +2,17 @@
   "name": "centarisone",
   "version": "0.1.0",
   "description": "CentarisOne SDK for JavaScript servers: sign-in, token checks and permission checks.",
+  "keywords": [
+    "auth",
+    "authentication",
+    "authorization",
+    "centarisone",
+    "jwt",
+    "oauth2",
+    "oidc",
+    "pkce"
+  ],
+  "homepage": "https://github.com/centarisone/centarisone-typescript",
   "license": "MIT",
   "repository": {
     "type": "git",

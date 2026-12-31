@@ -32,7 +32,8 @@ export type LoginOptions = {
   prompt?: string | undefined;
   /**
    * Opens a page of the account in place of an ordinary sign-in, such as `add_second_factor`. The server
-   * accepts it only from My Account and always asks for a new sign-in, so `prompt` is `login` by default.
+   * accepts it only from My Account. This SDK sends `prompt=login` by default, even though the server accepts
+   * an open session for second-factor actions. `connect_provider` also needs `idpHint`.
    */
   accountAction?: string | undefined;
 };

@@ -2,8 +2,6 @@
 
 Official CentarisOne SDK for JavaScript servers. It signs people in, gets tokens for a service account, checks access tokens and asks for permission decisions. It has no client for the management API and no client for a desktop program.
 
-Status: in development. No version is released yet.
-
 Docs: [Contributing](CONTRIBUTING.md) · [Constraints](CONSTRAINTS.md) · [Contract](contract/auth/README.md)
 
 ## Overview
@@ -23,17 +21,17 @@ Docs: [Contributing](CONTRIBUTING.md) · [Constraints](CONSTRAINTS.md) · [Contr
 
 ## Install
 
-Before the first release, build a tarball from this repository and install that file in your application:
-
-```bash
-pnpm install && pnpm build && pnpm pack
-pnpm add ./centarisone-0.1.0.tgz
-```
-
-After the first release, install the package from npm:
+Install the package from npm:
 
 ```bash
 pnpm add centarisone
+```
+
+To install an unreleased version from GitHub, clone `https://github.com/centarisone/centarisone-typescript`, pack it, and install the tarball by its path:
+
+```bash
+pnpm install && pnpm build && pnpm pack
+pnpm add <path-to-repo>/centarisone-<version>.tgz
 ```
 
 ## Web application
@@ -207,7 +205,7 @@ export async function signOut(request: Request, sessionId: string): Promise<Resp
 }
 ```
 
-`isAvailable` checks whether CentarisOne answers, not whether it ended a session. `revoke` can take up to `timeoutSeconds`; on Workers, pass it to `waitUntil`. Give an open route that calls `isAvailable` a rate limit.
+`isAvailable` checks whether CentarisOne answers, not whether it ended a session. If CentarisOne is down, do not clear the local session alone. On a shared computer, the session at CentarisOne stays open, so the next sign-in passes without a password. `revoke` can take up to `timeoutSeconds`; on Workers, pass it to `waitUntil`. Give an open route that calls `isAvailable` a rate limit.
 
 ### What your application must do
 
