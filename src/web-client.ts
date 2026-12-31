@@ -30,6 +30,12 @@ export type LoginOptions = {
   idpHint?: string | undefined;
   loginHint?: string | undefined;
   prompt?: string | undefined;
+  /**
+   * Opens a page of the account in place of an ordinary sign-in, such as `add_second_factor`. The server
+   * accepts it only from My Account. This SDK sends `prompt=login` by default, even though the server accepts
+   * an open session for second-factor actions. `connect_provider` also needs `idpHint`.
+   */
+  accountAction?: string | undefined;
 };
 
 export type Login = {
@@ -92,12 +98,17 @@ export class WebClient {
   }
 
   async beginLogin(options: LoginOptions = {}): Promise<Login> {
-    const { organizationNumber, scopes = DEFAULT_SCOPES, idpHint, loginHint, prompt } = options;
+    const { organizationNumber, scopes = DEFAULT_SCOPES, idpHint, loginHint, accountAction } = options;
+    const prompt = options.prompt ?? (accountAction === undefined ? undefined : 'login');
     if (organizationNumber !== undefined && !isNumber16(organizationNumber)) {
       throw new InvalidArgumentError('organizationNumber is not 16 digits');
     }
     const scope = scopes.join(' ');
     if (!scope.split(' ').includes('openid')) throw new InvalidArgumentError('scopes must hold openid');
+    if (accountAction === '') throw new InvalidArgumentError('accountAction is empty');
+    if (accountAction !== undefined && !prompt?.split(' ').includes('login')) {
+      throw new InvalidArgumentError('accountAction needs the prompt login');
+    }
 
     const { authorizationEndpoint } = await this.#issuer.discovery();
     const attempt = LoginAttempt.create({
@@ -118,7 +129,8 @@ export class WebClient {
       organization_number: organizationNumber,
       idp_hint: idpHint,
       login_hint: loginHint,
-      prompt
+      prompt,
+      centarisone_action: accountAction
     });
     return withHidden({ attempt }, { authorizeUrl });
   }

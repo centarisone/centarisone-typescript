@@ -37,7 +37,7 @@ After two failed attempts at the same problem, it stops and explains what it tri
 
 ## Making a Change
 
-1. Install the [prerequisites](README.md#prerequisites) and pnpm, then run `pnpm install`.
+1. Install the [requirements](README.md#requirements) and pnpm, then run `pnpm install`.
 2. Branch from the latest `main`, with a name from the list below.
 3. Write a failing test first, then the smallest change that makes it pass. A docs or configuration change needs no failing test.
 4. Run `pnpm check` and `pnpm test:workers`.

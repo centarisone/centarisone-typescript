@@ -11,6 +11,7 @@ The CentarisOne SDK for JavaScript servers. The checks run in `.github/workflows
 - **The contract decides the behavior:** every file in `contract/auth/` matches its checksum, and every vector file has a test with its number of cases. Check: `test/contract.test.ts`.
   - Exception: `begin-login-redirect-uri.json` and `redirect-uri.json` are for a desktop program, which this SDK does not support. Owner: Nanda. Until a product needs it.
   - Exception: the caller that starts a fetch of the keys waits for the whole fetch, not for 2 seconds as in `jwks-cache.md`. On Cloudflare Workers the fetch ends with that caller, and the SDK cannot see where it runs. Everybody else waits 2 seconds. A fetch that ends early counts as failed, so somebody who sends made-up key IDs and leaves can delay a new key, for 5 minutes at most. Owner: Nanda. Until the contract says it.
+  - Exception: `accountAction` of `beginLogin` sends `centarisone_action`, which `web-client.md` does not name. Only My Account may use it, and without it the address is that of the contract. Owner: Nanda. Until the contract says it.
 - **No runtime dependency:** `package.json` has no `dependencies`. Check: `test/package.test.ts`.
 - **No `node:` import in `src`:** the types of Node.js are not in `tsconfig.build.json`. Check: `pnpm typecheck`.
 - **No secret shows:** a new type or error that touches a secret, code, verifier, `state`, `nonce` or token gets a case in `test/secrets.test.ts`.

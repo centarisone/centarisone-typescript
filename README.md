@@ -1,40 +1,42 @@
-# centarisone-typescript
+# CentarisOne TypeScript SDK
 
-The CentarisOne SDK for a server that runs JavaScript: sign-in, token checks and permission checks.
-
-Status: in development. It is not published yet.
+Official CentarisOne SDK for JavaScript servers. It signs people in, gets tokens for a service account, checks access tokens and asks for permission decisions. It has no client for the management API and no client for a desktop program.
 
 Docs: [Contributing](CONTRIBUTING.md) · [Constraints](CONSTRAINTS.md) · [Contract](contract/auth/README.md)
 
 ## Overview
 
 - `WebClient` signs people in to an application that keeps a client secret on its server.
-- `Verifier` checks the access tokens that an API receives, and `checkPermission` asks CentarisOne for a decision.
-- `PendingSignIns` and `Sealer` make encrypted cookies. Your application sends them. The SDK stores no token.
-- It runs on Node.js 22 or later and on Cloudflare Workers. It has no dependency.
-- It does not run in a browser, because a browser must never hold a token. It has no client for a desktop program.
+- `ServiceClient` gets tokens for a service account without a person.
+- `Verifier` checks access tokens, and `checkPermission` asks CentarisOne for a decision.
+- `PendingSignIns` and `Sealer` build encrypted cookies. Your application sends them. The SDK stores no token.
+- It runs on Node.js 22 or later and on Cloudflare Workers. It has no runtime dependency.
+- It does not run in a browser, because a browser must never hold a token.
+- For a frontend without a server of its own (such as Vue or React), use the SDK in the language of your API.
 
-### Which frontend needs it
+## Requirements
 
-- **A frontend with a server that runs JavaScript, such as SvelteKit:** use this SDK on that server.
-- **A frontend without its own server, such as a Vue application:** use the SDK in the language of your API. The browser only opens the sign-in address of that API and gets an `HttpOnly` cookie.
-
-## Prerequisites
-
-- Node.js 22 or later, or Cloudflare Workers with a compatibility date of 2025-04-01 or later and the flag `nodejs_compat`.
-- An application in CentarisOne, with its client ID, client secret, callback address and project number.
+- Node.js 22 or later, or Cloudflare Workers with compatibility date `2025-04-01` or later and the flag `nodejs_compat`.
+- A CentarisOne application with its client ID, client secret, callback address and project number.
 
 ## Install
 
-The package is not published. Until then, build a file from this repository and add that file to your application:
+Install the package from npm:
+
+```bash
+pnpm add centarisone
+```
+
+To install an unreleased version from GitHub, clone `https://github.com/centarisone/centarisone-typescript`, pack it, and install the tarball by its path:
 
 ```bash
 pnpm install && pnpm build && pnpm pack
+pnpm add <path-to-repo>/centarisone-<version>.tgz
 ```
 
-## Usage
+## Web application
 
-The examples use `Request` and `Response`, which SvelteKit, Hono, Next.js and Workers all have.
+The examples use `Request` and `Response`, which SvelteKit, Hono, Next.js and Workers all support. Every code block compiles in CI (`test/readme.test.ts`).
 
 ### Set up
 
@@ -124,6 +126,8 @@ export async function callback(request: Request): Promise<Response> {
 }
 ```
 
+My Account can also pass `accountAction` to `beginLogin` (such as `add_second_factor`), which sets `prompt=login` by default. CentarisOne refuses `centarisone_action` from any other application.
+
 ### Use and renew the session
 
 ```ts
@@ -177,10 +181,10 @@ async function renew(id: string): Promise<Session | undefined> {
 }
 ```
 
-`renewals` keeps one renewal at a time in one Node.js process. On Cloudflare Workers, or with more than one server, use a lock in your store in place of it:
+`renewals` keeps one renewal at a time in one Node.js process. On Cloudflare Workers, or with more than one server, use a lock in your store instead:
 
-1. Take the lock of the session, and then call `renew`. It reads the session again, because the old refresh token must not go out a second time.
-2. Store the renewed session with an update that does not insert, so that a session that ended does not come back.
+1. Take the lock of the session, then call `renew`. It reads the session again so an old refresh token never goes out twice.
+2. Store the renewed session with an update that does not insert, so an ended session does not return.
 
 ### Sign out
 
@@ -201,9 +205,20 @@ export async function signOut(request: Request, sessionId: string): Promise<Resp
 }
 ```
 
-`isAvailable` says that CentarisOne answers. It does not say that CentarisOne ended the session. `revoke` can hold this answer for `timeoutSeconds`; on Workers, give it to `waitUntil` in place of `await`. If people share a computer, decide if a sign-out must also work while CentarisOne is down: it then ends your session, and the next sign-in can go through without a question. Give an open route that calls `isAvailable` a rate limit: each call sends a request.
+`isAvailable` checks whether CentarisOne answers, not whether it ended a session. If CentarisOne is down, do not clear the local session alone. On a shared computer, the session at CentarisOne stays open, so the next sign-in passes without a password. `revoke` can take up to `timeoutSeconds`; on Workers, pass it to `waitUntil`. Give an open route that calls `isAvailable` a rate limit.
 
-### Call an API from a service
+### What your application must do
+
+- Send the cookies of `pending` to the browser that started the sign-in.
+- Call `checkCallback` before acting on a callback with `error`. If it throws, ignore the callback and keep the attempt.
+- Never send a token to the browser in page data.
+- Read tokens from a result by property name. `{ ...tokens }` and `JSON.stringify(tokens)` omit them so logs do not show them.
+- `revoke` ends every refresh token that your application has from the same sign-in at CentarisOne.
+- Store the new refresh token from `refresh` before anything else, and run one `refresh` at a time per sign-in.
+- If an `UnavailableError` has `requestSent: true`, do not send the code or refresh token again. The person signs in again.
+- A cookie cannot be deleted atomically. If two copies of one callback arrive together, keep `attempt.toStored()` in a store with atomic read-and-delete.
+
+## Service
 
 A job or an API that signs nobody in uses the service account of its own application. It needs no callback address.
 
@@ -224,9 +239,11 @@ export async function readOrders(): Promise<Response> {
 }
 ```
 
-The SDK keeps no token, and there is no refresh token. If you keep one, ask again before `expiresIn` seconds are over. A `WebClient` has `clientCredentials` too.
+The SDK keeps no token, and there is no refresh token. Ask again before `expiresIn` seconds pass. `WebClient` has `clientCredentials` too.
 
-### Protect an API
+## API
+
+Check access tokens locally with `Verifier`, and call `checkPermission` when your project uses conditions or policies.
 
 ```ts
 // api.ts
@@ -254,27 +271,28 @@ export async function updateStock(request: Request): Promise<Response> {
 }
 ```
 
-### What your application must do
+`Verifier` also accepts tokens from a service account of your project. If only people may call your API, refuse a token whose `sub` equals `client_id`. `roles` and `permissions` do not include conditions or deny policies; call `checkPermission` when your project uses them.
 
-- Send the cookies of `pending` to the browser that started the sign-in. Without them, a link can sign a person in to the account of somebody else.
-- Before you act on a callback with `error`, call `checkCallback`. If it throws, ignore the callback and keep the attempt.
-- Never send a token to the browser in the data of a page.
-- Take the tokens out of an answer by name. `{ ...tokens }` and `JSON.stringify(tokens)` leave them out, so that no log shows them.
-- `revoke` ends every refresh token that your application has from the same sign-in at CentarisOne, not only the one you send.
-- Before you do anything else with the answer of `refresh`, store the new refresh token. The old one is used up.
-- Let one `refresh` run at a time for each sign-in. A refresh token that is used twice ends the whole sign-in.
-- If an `UnavailableError` has `requestSent: true`, do not send the code or refresh token again. The person signs in again.
-- A `Verifier` also accepts the token of a service account of your project. If only people may call your API, refuse a token whose `sub` is equal to its `client_id`.
-- `roles` and `permissions` of a token do not show conditions and policies. If your project uses them, call `checkPermission`.
+## Errors
 
-Limit: a cookie cannot be used up in one step. If one callback arrives twice at the same moment, both can send the code, and CentarisOne ends that sign-in. The person signs in again. To prevent this, keep `attempt.toStored()` in a store of your own that reads and deletes in one step.
+Every error extends `CentarisoneError` and holds no secret, code, verifier, nonce, state or token.
+
+| Error | Meaning |
+| --- | --- |
+| `AttemptMismatchError`, `StateMismatchError`, `IssuerMismatchError` | The callback does not match the attempt or issuer. No request went out. |
+| `IdTokenRefusedError`, `AccessTokenRefusedError` | A token check failed. `reason` names the failed check. |
+| `InvalidGrantError` | The code or refresh token no longer works. The person signs in again. |
+| `InvalidClientError` | The client ID or client secret is wrong. |
+| `UnavailableError` | CentarisOne could not be reached, or answered 429 or 5xx. `requestSent` says whether the code or refresh token may be used up. |
+| `UnauthorizedError`, `ForbiddenError` | `checkPermission` refused the token (401) or the organization access (403). |
+| `UnexpectedAnswerError`, `MissingEndpointError`, `InvalidArgumentError` | An answer outside the contract, a missing discovery endpoint, or a wrong argument. |
 
 ## Configuration
 
 - `fetch`: a function in place of the global `fetch`. A container uses it to reach CentarisOne at another address.
 - `timeoutSeconds`: the limit for one request with its answer. The default is 10.
 
-## Project Structure
+## Project structure
 
 ```text
 src/                 the SDK, with one file for each subject
@@ -283,15 +301,14 @@ test/workers/        tests that run in the runtime of Cloudflare Workers
 contract/auth/       a copy of the contract that all SDKs share
 ```
 
-## Test
+## Checks
 
 ```bash
 pnpm check
+pnpm test:workers
 ```
-
-`pnpm test:workers` runs the tests in the runtime of Cloudflare Workers.
 
 ## Troubleshooting
 
 - **`issuer is not an https address`:** plain `http` works for `localhost`, `127.0.0.1` and `[::1]` only, not for a name such as `auth.localhost`.
-- **`the value is too large for a cookie`:** a browser refuses a cookie over 4 KB. The access token of a person with many permissions can be larger. Keep the tokens in a store, and only the ID of the session in the cookie.
+- **`the value is too large for a cookie`:** a browser refuses a cookie over 4 KB. Keep tokens in a server store and only the session ID in the cookie.
